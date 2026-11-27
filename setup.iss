@@ -12,7 +12,7 @@ AppPublisher=Wolklaw
 AppPublisherURL=https://github.com/eddielee214/AndroidBox-zh
 AppSupportURL=https://github.com/eddielee214/AndroidBox-zh/issues
 AppUpdatesURL=https://github.com/eddielee214/AndroidBox-zh/releases
-VersionInfoVersion={#AppVersion}.0
+VersionInfoVersion={#AppVersion}
 VersionInfoCompany=Wolklaw
 VersionInfoDescription=Androidbox 安装程序
 ; Program Files for everyone by default. The first page offers "just for me" to people without admin rights
