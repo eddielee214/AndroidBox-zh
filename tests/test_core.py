@@ -167,12 +167,12 @@ class AppsPage(unittest.TestCase):
             return [label.text() for label in page.findChildren(QLabel) if label.isVisible()]
 
         self.assertIn("已安装 · 2 个中的 1 个", texts())
-        self.assertNotIn("No apps match that search.", texts())
+        self.assertNotIn("没有匹配的应用。", texts())
         page.findChild(QLineEdit).setText("nothing like this")
-        self.assertIn("No apps match that search.", texts())
+        self.assertIn("没有匹配的应用。", texts())
         page.findChild(QLineEdit).setText("")
         self.assertIn("已安装 · 2", texts())
-        self.assertNotIn("No apps match that search.", texts())
+        self.assertNotIn("没有匹配的应用。", texts())
         app.processEvents()
 
 
@@ -323,7 +323,7 @@ class MacroEditing(unittest.TestCase):
 
     def test_describe_says_what_the_step_waits_for(self):
         self.assertIn("画面静止", macros.describe_step(macros.new_step("still")))
-        self.assertIn("no time limit", macros.describe_step(macros.new_step("still", timeout=0)))
+        self.assertIn("不限时", macros.describe_step(macros.new_step("still", timeout=0)))
 
 
 class PlayerWithSteps(unittest.TestCase):
@@ -1183,10 +1183,10 @@ class GameList(unittest.TestCase):
         self.assertEqual(gamelist.problems(shared), [])
         self.assertEqual([control["kind"] for control in shared["controls"]], ["joystick", "tap"])
         self.assertEqual(shared["notes"], "Turn graphics down")
-        self.assertEqual(gamelist.summary(shared), "Partly works on Android 16  ·  has a setup")
-        self.assertEqual(gamelist.summary(shared, "36"), "Partly works on Android 16  ·  has a setup")
-        self.assertEqual(gamelist.summary(shared, "35"), "Partly works on Android 16, this is Android 15")
-        self.assertEqual(gamelist.summary(self.entry()), "Works")
+        self.assertEqual(gamelist.summary(shared), "部分可用(于 Android 16)  ·  有配置")
+        self.assertEqual(gamelist.summary(shared, "36"), "部分可用(于 Android 16)  ·  有配置")
+        self.assertEqual(gamelist.summary(shared, "35"), "部分可用(于 Android 16)，当前是 Android 15")
+        self.assertEqual(gamelist.summary(self.entry()), "可以运行")
         keymap.save(package, [])
         profiles.set_game(package, fps=0)
 
@@ -1292,8 +1292,8 @@ class GameList(unittest.TestCase):
             return [button.text() for button in page.findChildren(QPushButton) if button.isVisibleTo(page)]
 
         self.assertIn("游戏 · 2", shown())
-        self.assertIn("Use setup", buttons())
-        self.assertIn("Open", buttons())
+        self.assertIn("使用配置", buttons())
+        self.assertIn("打开", buttons())
         # A game that doesn't work isn't sent to Google Play
         self.assertNotIn("Google Play", buttons())
         filters = page.findChild(QComboBox)
@@ -1310,7 +1310,7 @@ class GameList(unittest.TestCase):
         from PySide6.QtCore import QEvent
         app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         app.processEvents()
-        self.assertEqual(buttons(), ["Turn it on"])
+        self.assertEqual(buttons(), ["打开"])
         app.processEvents()
 
 
@@ -1328,6 +1328,6 @@ def test_stream_state_reads_volume_and_mute_from_dumpsys():
 
 def test_volume_text_reads_like_the_toolbar_shows_it():
     from androidbox.ui.controller import volume_text
-    assert volume_text({"muted": False, "level": 5, "max": 15}) == "Volume 5/15"
-    assert volume_text({"muted": True, "level": 5, "max": 15}) == "Volume 5/15, muted"
-    assert volume_text(None) == "Volume unknown"
+    assert volume_text({"muted": False, "level": 5, "max": 15}) == "音量 5/15"
+    assert volume_text({"muted": True, "level": 5, "max": 15}) == "音量 5/15，已静音"
+    assert volume_text(None) == "音量未知"

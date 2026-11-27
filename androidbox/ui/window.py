@@ -430,11 +430,11 @@ class MainWindow(QMainWindow, ScreenActions):
         if self.page in GLOBAL_PAGES or not controller:
             title = PAGES[self.page][1]
             running = sum(1 for c in self.controllers.values() if c.state == "on")
-            detail = f"{running} of {len(self.controllers)} running" if self.page == "instances" else ""
+            detail = f"{len(self.controllers)} 个中 {running} 个在运行" if self.page == "instances" else ""
         else:
             title = controller.instance.name
             detail = controller.package if self.page == "screen" and controller.on and controller.package else \
-                f"{controller.instance.android}  ·  {STATE_WORDS.get(controller.state, 'Off')}"
+                f"{controller.instance.android}  ·  {STATE_WORDS.get(controller.state, '已关闭')}"
         self.header_text = (title, detail)
         self.header_title.setToolTip(title)
         self.header_detail.setToolTip(detail)
@@ -708,7 +708,7 @@ class MainWindow(QMainWindow, ScreenActions):
             now = time.monotonic()
             if progress and (now - last[0] >= 0.1 or done >= total):
                 last[0] = now
-                self.later(lambda: progress.update_progress(f"{done / 1e6:,.0f} of {total / 1e6:,.0f} MB",
+                self.later(lambda: progress.update_progress(f"{done / 1e6:,.0f} / {total / 1e6:,.0f} MB",
                                                             done / max(total, 1)))
 
         def fetched(file):
@@ -842,7 +842,7 @@ class MainWindow(QMainWindow, ScreenActions):
                 return
             last[0] = now
             verb = {"download": "正在下载", "verify": "正在校验", "unpack": "正在解压"}[stage]
-            amount = f" · {done / 1e6:,.0f} of {total / 1e6:,.0f} MB" if stage == "download" else ""
+            amount = f" · {done / 1e6:,.0f} / {total / 1e6:,.0f} MB" if stage == "download" else ""
             self.later(lambda: progress.update_progress(f"{verb} {name}{amount}", done / max(total, 1)))
 
         def installed(_):
@@ -879,7 +879,7 @@ class MainWindow(QMainWindow, ScreenActions):
 
         def restored(instance):
             if any(existing.name == instance.name for existing in self.instances):
-                instance.name = f"{instance.name} (restored)"
+                instance.name = f"{instance.name}(已恢复)"
             instances.adopt(self.instances, instance)
             self.add_controller(instance)
             progress.done("已恢复", f"{instance.name} 回来了，应用和数据都在。")
@@ -895,7 +895,7 @@ class MainWindow(QMainWindow, ScreenActions):
             now = time.monotonic()
             if now - last[0] >= 0.1 or done >= total:
                 last[0] = now
-                self.later(lambda: progress.update_progress(f"{done / 1e9:.1f} of {total / 1e9:.1f} GB",
+                self.later(lambda: progress.update_progress(f"{done / 1e9:.1f} / {total / 1e9:.1f} GB",
                                                             done / total))
 
         return report
@@ -1445,7 +1445,7 @@ class MainWindow(QMainWindow, ScreenActions):
             self.toast(f"已创建 {text.strip()}", "good")
 
         self.ask("复制档案", f"复制 {name}，包括它所有的布局、宏和预设。",
-                 profiles.unique(f"{name} copy"), "复制", submit)
+                 profiles.unique(f"{name} 副本"), "复制", submit)
 
     def delete_profile(self, name):
         if len(profiles.names()) < 2:
@@ -1716,7 +1716,7 @@ class MainWindow(QMainWindow, ScreenActions):
     def shortcut_for(self, controller, package=None):
         instance = controller.instance
         name = app_name(package) if package else instance.name
-        title = re.sub(r'[\\/:*?"<>|]', "", f"{name} on {instance.name}" if package else f"{name} (Androidbox)").strip()
+        title = re.sub(r'[\\/:*?"<>|]', "", f"{name}({instance.name})" if package else f"{name} (Androidbox)").strip()
         arguments = ["--instance", instance.id] + (["--launch", package, "--fullscreen"] if package else [])
         desktop = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation))
         text = f"在 Androidbox 中打开 {name}" if package else f"在 Androidbox 中启动 {instance.name}"

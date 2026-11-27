@@ -315,7 +315,7 @@ def recover(instances):
         values = dict(line.split("=", 1) for line in config.read_text().splitlines() if "=" in line)
         name = values.get("avd.ini.displayname", "Android").strip() or "Android"
         if any(instance.name == name for instance in instances):
-            name = f"{name} (recovered)"
+            name = f"{name}(已找回)"
         api = values.get("image.sysdir.1", "").split("android-")[-1].replace("\\", "/").split("/")[0]
         storage_path = str(folder.parent) if folder.parent != paths.AVD_HOME else ""
         instances.append(Instance(
@@ -360,7 +360,7 @@ def create(instances, name, **hardware):
 
 
 def clone(source, slot):
-    copy = from_dict(asdict(source), id=new_id(), name=f"{source.name} copy", slot=slot)
+    copy = from_dict(asdict(source), id=new_id(), name=f"{source.name} 副本", slot=slot)
     shutil.copytree(source.folder, copy.folder, ignore=shutil.ignore_patterns(*BACKUP_SKIPS))
     return copy
 

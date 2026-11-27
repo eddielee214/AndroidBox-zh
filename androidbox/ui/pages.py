@@ -577,7 +577,7 @@ class SettingsPage(Page):
         name.editingFinished.connect(lambda: host.rename(controller, name.text()))
         self.add(card(label("名称", "Section"), name))
 
-        cores = choice([(f"{count} cores", count) for count in system.core_options(instance.cores)], instance.cores)
+        cores = choice([(f"{count} 核", count) for count in system.core_options(instance.cores)], instance.cores)
         memory = choice([(f"{size // 1024} GB" if size % 1024 == 0 else f"{size / 1024:.1f} GB", size)
                          for size in system.memory_options(instance.ram)], instance.ram)
         shown = [(f"{instances.display_name(preset)}  ·  {width}×{height}", preset)
@@ -1062,7 +1062,7 @@ class StepSettings(Modal):
         kind = step.get("wait")
         self.fields = {}
         if kind in macros.AREA_KINDS or kind == "find":
-            self.fields["tolerance"] = choice([(f"{text} match", value) for value, text in vision.TOLERANCES],
+            self.fields["tolerance"] = choice([(f"{text}匹配", value) for value, text in vision.TOLERANCES],
                                               self.closest(step.get("tolerance", 0.08)))
         if kind == "still":
             self.fields["hold"] = choice([(f"静止 {value:g} 秒", value) for value in macros.HOLDS],
@@ -1165,7 +1165,7 @@ class WaitStepDialog(Modal):
         self.kind.currentIndexChanged.connect(self.kind_changed)
         self.picker = AreaPicker(pixmap)
         self.hint = label(self.AREA_HINT, "Small", wrap=True)
-        self.tolerance = choice([(f"{text} match", value) for value, text in vision.TOLERANCES], 0.08)
+        self.tolerance = choice([(f"{text}匹配", value) for value, text in vision.TOLERANCES], 0.08)
         self.hold = choice([(f"静止 {value:g} 秒", value) for value in macros.HOLDS], 1.0)
         self.timeout = choice([(text, value) for value, text in macros.TIMEOUTS], 30)
         self.repeats = choice([(f"最多 {value} 次", value) for value in macros.REPEATS], 50)
@@ -1620,7 +1620,7 @@ class SetupPage(QWidget):
 
     def show_progress(self, index, count, name, done, total, stage):
         verb = {"download": "正在下载", "verify": "正在校验", "unpack": "正在解压"}[stage]
-        amount = f"  ·  {done / 1e6:,.0f} of {total / 1e6:,.0f} MB" if stage == "download" else ""
+        amount = f"  ·  {done / 1e6:,.0f} / {total / 1e6:,.0f} MB" if stage == "download" else ""
         self.text.setText(f"{verb} {name}…")
         self.detail.setText(f"第 {index + 1} 步，共 {count} 步{amount}")
         self.bar.set_fraction(done / max(total, 1))

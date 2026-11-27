@@ -295,7 +295,7 @@ def start_sync(chosen):
             if destination.exists():
                 if not files(source) or identical(source, destination):
                     continue
-                destination = free_name(target, f"{source.name} (this PC)")
+                destination = free_name(target, f"{source.name}(本机)")
             shutil.copytree(source, destination)
             uploaded += 1
             if source.name == current:
