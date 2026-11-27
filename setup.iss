@@ -42,8 +42,9 @@ AppMutex=Local\Androidbox,Local\DroidCore
 CloseApplications=no
 
 [Languages]
-; 汉化版：安装向导用 Inno Setup 自带的简体中文语言文件
-Name: "chinesesimp"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+; 汉化版：安装向导的简体中文语言文件取自 Inno Setup 官方仓库 is-6_7_1 标签的
+; Files/Languages/Unofficial/ChineseSimplified.isl(CI 用的 6.7.1 还没把它列为自带语言)
+Name: "chinesesimp"; MessagesFile: "installer\ChineseSimplified.isl"
 
 [Messages]
 WelcomeLabel1=在电脑上运行 Android。%n没有广告。
