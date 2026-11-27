@@ -29,7 +29,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = (Select-String -Path androidbox/__init__.py -Pattern 'VERSION = "(.+)"').Matches[0].Groups[1].Value
-          gh release view "v$version" --json tagName *> $null
+          # The Chinese build tags its releases zh-v<version>, so they never collide with the original project's
+          # v<version> tags that came along with the fork
+          gh release view "zh-v$version" --json tagName *> $null
           $released = if ($LASTEXITCODE -eq 0) { "true" } else { "false" }
           "version=$version" >> $env:GITHUB_OUTPUT
           "released=$released" >> $env:GITHUB_OUTPUT
@@ -94,11 +96,11 @@ jobs:
           $notes = "点“下载”，然后从页面打开安装程序。你的实例和设置都会保留。`n`n$changes"
           Set-Content -Path notes.md -Value $notes -Encoding utf8
           $installer = "dist/Androidbox-Setup-$version.exe"
-          gh release view "v$version" --json tagName *> $null
+          gh release view "zh-v$version" --json tagName *> $null
           if ($LASTEXITCODE -eq 0) {
             # Someone published this version while the build ran: add the installer to that release, don't fail
-            gh release upload "v$version" $installer --clobber
+            gh release upload "zh-v$version" $installer --clobber
           } else {
-            gh release create "v$version" $installer --title "Androidbox $version 汉化版" --notes-file notes.md --target $env:GITHUB_SHA
+            gh release create "zh-v$version" $installer --title "Androidbox $version 汉化版" --notes-file notes.md --target $env:GITHUB_SHA
           }
           if ($LASTEXITCODE -ne 0) { throw "Publishing the release failed" }

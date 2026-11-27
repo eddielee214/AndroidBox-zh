@@ -48,7 +48,7 @@ def latest():
               and asset.get("browser_download_url", "").lower().startswith(DOWNLOADS.lower())]
     asset = assets[0] if assets else {}
     digest = asset.get("digest") or ""
-    return Release(version=release["tag_name"].lstrip("v"), page=release["html_url"],
+    return Release(version=release["tag_name"].removeprefix("zh-").lstrip("v"), page=release["html_url"],
                    notes=tidy_notes(release.get("body") or ""), name=asset.get("name", ""),
                    url=asset.get("browser_download_url", ""), size=asset.get("size", 0),
                    sha256=digest.removeprefix("sha256:") if digest.startswith("sha256:") else "")
