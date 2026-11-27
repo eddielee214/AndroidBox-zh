@@ -47,7 +47,7 @@ HOST_ARCH = "aarch64" if platform.machine().lower() in ("aarch64", "arm64") else
 TAG_LABELS = {"google_apis_playstore": "Google Play", "google_apis": "Google APIs"}
 # Android 15 stays known so existing instances keep running, but new instances get 16, 11 or the legacy image
 ANDROID_VERSIONS = {"36": "Android 16", "35": "Android 15", "30": "Android 11",
-                    LEGACY_API: "Android 4.1(OUYA / GameStick，实验性)"}
+                    LEGACY_API: "Android 4.1(OUYA / GameStick 实验性)"}
 DEFAULT_API = "36"
 IMAGE_NAME = ANDROID_VERSIONS[DEFAULT_API]
 
@@ -273,7 +273,7 @@ def download(package, progress):
             digest.update(chunk)
     if digest.hexdigest() != package.sha1:
         partial.unlink()
-        raise RuntimeError(f"{package.label} 下载后已损坏，请重试。")
+        raise RuntimeError(f"{package.label} 下载后已损坏 请重试")
     partial.rename(final)
     return final
 

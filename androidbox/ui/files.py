@@ -18,7 +18,7 @@ class FileBrowser(Modal):
 
     def __init__(self, parent, controller, notify):
         super().__init__(parent, "从 Android 导出文件",
-                         "浏览 Android 的存储，把文件或整个文件夹复制到电脑。", width=580)
+                         "浏览 Android 的存储 把文件或整个文件夹复制到电脑", width=580)
         self.controller = controller
         self.notify = notify
         self.path = ROOT
@@ -35,7 +35,7 @@ class FileBrowser(Modal):
         self.add(row(places, None))
         self.add(self.where)
         self.add(self.names)
-        self.add(label("双击文件夹打开。按住 Ctrl 或 Shift 可多选文件。什么都不选时，“保存”会复制当前所在的整个文件夹。", "Small", wrap=True))
+        self.add(label("双击文件夹打开 按住 Ctrl 或 Shift 可多选文件 什么都不选时 保存 会复制当前所在的整个文件夹", "Small", wrap=True))
         self.cancel("关闭")
         self.action("保存到电脑…", self.save)
         self.go(ROOT)
@@ -87,7 +87,7 @@ class FileBrowser(Modal):
         def finished(results):
             failed = [reason for ok, reason in results if not ok]
             if failed:
-                self.notify(f"没能全部复制：{failed[0]}", "bad")
+                self.notify(f"没能全部复制 {failed[0]}", "bad")
             else:
                 self.notify(f"已把 {len(sources)} 项保存到 {destination}", "good")
 

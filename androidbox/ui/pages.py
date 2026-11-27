@@ -238,24 +238,24 @@ class StateView(QWidget):
             self.actions.takeAt(0).widget().deleteLater()
         state = controller.state
         if popped:
-            title, text = "在独立窗口中打开", f"{controller.instance.name} 正在独立窗口中显示。"
+            title, text = "在独立窗口中打开", f"{controller.instance.name} 正在独立窗口中显示"
         elif state == "booting":
-            title, text = "正在启动 Android…", "需要几秒钟，第一次启动最多要一分钟。"
+            title, text = "正在启动 Android…", "需要几秒钟 第一次启动最多要一分钟"
         elif state == "stopping":
-            title, text = "正在关机…", "Android 正在保存状态，下次能快速恢复。"
+            title, text = "正在关机…", "Android 正在保存状态 下次能快速恢复"
         elif state == "crashed":
-            title, text = "Android 意外停止了", "日志里可能有原因。重新启动通常就好了。"
+            title, text = "Android 意外停止了", "日志里可能有原因 重新启动通常就好了"
             reason = self.crash_reason(controller.instance)
             if reason:
                 text = f"{reason[0]}. {reason[1]}"
         elif state == "on":
-            title, text = "正在连接…", "Android 已在运行，正在连接画面。"
+            title, text = "正在连接…", "Android 已在运行 正在连接画面"
         else:
-            title, text = "Android 已关闭", "启动后即可使用你的应用和游戏。把 APK 文件拖到这里即可安装。"
+            title, text = "Android 已关闭", "启动后即可使用你的应用和游戏 把 APK 文件拖到这里即可安装"
         self.title.setText(title)
         self.text.setText(text)
         # A different tip each day, only where there is room for one
-        self.tip.setText(f"小提示：{TIPS[time.localtime().tm_yday % len(TIPS)]}" if state in ("off", "crashed")
+        self.tip.setText(f"小提示 {TIPS[time.localtime().tm_yday % len(TIPS)]}" if state in ("off", "crashed")
                          and not popped else "")
         busy = state in ("booting", "stopping", "on") and not popped
         self.bar.setVisible(busy)
@@ -351,10 +351,10 @@ class ControlsPage(Page):
     def refresh(self, controller):
         self.clear()
         prefs = self.host.prefs
-        self.intro("游戏键位", "用键盘、鼠标或手柄来玩。在画面上放置按键，Androidbox 会替你点击那些位置。每个游戏各自保存一套布局。")
+        self.intro("游戏键位", "用键盘 鼠标或手柄来玩 在画面上放置按键 Androidbox 会替你点击那些位置 每个游戏各自保存一套布局")
         package = controller.package if controller.on else None
         controls = keymap.load(package) if package else []
-        current = label(package or "启动 Android 并打开一个游戏，才能设置它的键位。",
+        current = label(package or "启动 Android 并打开一个游戏 才能设置它的键位",
                         "Subheading" if package else "Muted", wrap=True)
         edit = button("在画面上编辑", self.host.edit_controls)
         edit.setEnabled(bool(package))
@@ -375,7 +375,7 @@ class ControlsPage(Page):
         for name, (what, _) in keymap.TEMPLATES.items():
             starter_menu.addAction(f"{name}  ·  {what}", lambda n=name: self.host.apply_template(package, n))
         starters.setMenu(starter_menu)
-        hint = [label(f"游戏列表里有 {listed['name']} 的布局，可以在“预置布局”里使用。", "Muted",
+        hint = [label(f"游戏列表里有 {listed['name']} 的布局 可以在 预置布局 里使用", "Muted",
                       wrap=True)] if listed and listed.get("controls") else []
         self.add(card(label("当前应用", "Section"), current, *hint, row(edit, clear, None, starters, load, share)))
 
@@ -383,36 +383,36 @@ class ControlsPage(Page):
         enabled.toggled.connect(lambda on: self.host.set_pref("game_controls", on))
         hints = Toggle(prefs["show_hints"])
         hints.toggled.connect(lambda on: self.host.set_pref("show_hints", on))
-        self.add(card(setting("启用游戏键位", "关掉后，在设置了键位的游戏里也能正常打字。",
+        self.add(card(setting("启用游戏键位", "关掉后 在设置了键位的游戏里也能正常打字",
                               enabled), divider(),
-                      setting("显示按键提示", "在游戏画面上显示你的按键。", hints)))
+                      setting("显示按键提示", "在游戏画面上显示你的按键", hints)))
 
         if controls:
             rows = [label("这个游戏", "Section")]
             rows += [pair(control.label(), control.describe()) for control in controls]
             self.add(card(*rows, spacing=8))
 
-        kinds = [("点击", "编辑时点一下画面，再按一个键或手柄按钮"),
-                 ("摇杆", "用 WASD、十字键或左摇杆移动。选中后依次按四个键即可改键"),
-                 ("瞄准", "射击模式：按它的键锁定鼠标，移动鼠标即可转动视角"),
-                 ("环视", "和瞄准一样，但只在按住它的键时生效"),
-                 ("开火和开镜", "瞄准时，鼠标左键和右键分别点击这两处"),
-                 ("技能", "MOBA 施法：按住键，用鼠标指方向，松开即释放"),
+        kinds = [("点击", "编辑时点一下画面 再按一个键或手柄按钮"),
+                 ("摇杆", "用 WASD 十字键或左摇杆移动 选中后依次按四个键即可改键"),
+                 ("瞄准", "射击模式 按它的键锁定鼠标 移动鼠标即可转动视角"),
+                 ("环视", "和瞄准一样 但只在按住它的键时生效"),
+                 ("开火和开镜", "瞄准时 鼠标左键和右键分别点击这两处"),
+                 ("技能", "MOBA 施法 按住键 用鼠标指方向 松开即释放"),
                  ("连点", "按住键快速连续点击同一位置"),
-                 ("长按", "按一下按住某个位置，再按一下松开。适合冲刺和自动跑"),
+                 ("长按", "按一下按住某个位置 再按一下松开 适合冲刺和自动跑"),
                  ("滑动", "一个键沿你画的箭头完成一次拖动"),
-                 ("重力感应", "用按键倾斜设备，像转方向盘。适合赛车游戏。左摇杆也能倾斜"),
-                 ("宏", "一个键播放你录制的宏，再按一次停止"),
-                 ("缩放", "按住 Ctrl 滚动滚轮即可双指缩放，无需设置")]
+                 ("重力感应", "用按键倾斜设备 像转方向盘 适合赛车游戏 左摇杆也能倾斜"),
+                 ("宏", "一个键播放你录制的宏 再按一次停止"),
+                 ("缩放", "按住 Ctrl 滚动滚轮即可双指缩放 无需设置")]
         rows = [label("可添加的按键", "Section")]
         rows += [pair(name, what) for name, what in kinds]
         self.add(card(*rows, spacing=8))
 
-        tips = ["左键点击、拖动即滑动、滚轮即滚动",
-                "右键是返回，中键是主页",
-                "手柄也能操作 Android：A 是确认，B 是返回，Start 是主页",
+        tips = ["左键点击 拖动即滑动 滚轮即滚动",
+                "右键是返回 中键是主页",
+                "手柄也能操作 Android A 是确认 B 是返回 Start 是主页",
                 "把 APK 或 XAPK 文件拖到画面上即可安装"]
-        self.add(card(label("鼠标、键盘和手柄", "Section"),
+        self.add(card(label("鼠标 键盘和手柄", "Section"),
                       *[label(f"•  {tip}", "Muted") for tip in tips], spacing=6))
 
     def clear_controls(self, package):
@@ -427,7 +427,7 @@ class MacrosPage(Page):
 
     def refresh(self, controller):
         self.clear()
-        self.intro("宏", "把点击、滑动和按键录制一次，之后想重放多少次都行。宏属于你的档案，会跟着档案到每个实例和每台电脑。")
+        self.intro("宏", "把点击 滑动和按键录制一次 之后想重放多少次都行 宏属于你的档案 会跟着档案到每个实例和每台电脑")
         if controller.recording_macro:
             record = button("停止录制", self.host.toggle_macro, kind="danger")
         else:
@@ -435,7 +435,7 @@ class MacrosPage(Page):
         self.add(row(record, None))
         saved = macros.load()
         if not saved:
-            self.add(card(label("还没有宏。录一个，它就会出现在这里。", "Muted")))
+            self.add(card(label("还没有宏 录一个 它就会出现在这里", "Muted")))
             return
         rows = [label("已保存", "Section")]
         for number, macro in enumerate(saved):
@@ -484,7 +484,7 @@ class MacrosPage(Page):
         how = row(label("速度", "Small"), speed, label("重复", "Small"), repeat, label("间隔", "Small"),
                   wait, None, spacing=10)
         keys = row(label("快捷键", "Small"), hotkey, label("在任何程序中生效", "Small"), anywhere, None, spacing=10)
-        hint = label("在画面上按快捷键即可播放或停止。要在任何程序里都能用，请打开“在任何程序中生效”，并让快捷键包含 Ctrl、Alt、Shift 或 Win，比如 Ctrl+1。", "Small", wrap=True)
+        hint = label("在画面上按快捷键即可播放或停止 要在任何程序里都能用 请打开 在任何程序中生效 并让快捷键包含 Ctrl Alt Shift 或 Win 比如 Ctrl+1", "Small", wrap=True)
         return column(row(column(title, stats, spacing=4), None, *actions), how, keys, hint, spacing=8)
 
     def set_hotkey(self, controller, name, text):
@@ -505,14 +505,14 @@ class MacrosPage(Page):
 
 
 TIPS = [
-    "按 Ctrl+K 可以搜索所有页面、设置、操作和存档。",
-    "打困难关卡前先给实例存个档，几秒钟就能回到这一刻。",
-    "保持游戏运行：游戏关闭或闪退时，Androidbox 会重新打开它。",
-    "把 APK、XAPK 或 APKS 文件拖到这个窗口即可安装。",
-    "可以在独立窗口中打开实例，也可以在“全部实例”里把几个并排平铺。",
-    "用 Ctrl+Shift+M 录制宏，再给它设一个在任何程序里都能用的快捷键。",
-    "把实例的网络限速到 3G 或 EDGE，看看应用在信号差时表现如何。",
-    "每个游戏都有自己的键位，也可以单独设置帧率。",
+    "按 Ctrl+K 可以搜索所有页面 设置 操作和存档",
+    "打困难关卡前先给实例存个档 几秒钟就能回到这一刻",
+    "保持游戏运行 游戏关闭或闪退时 Androidbox 会重新打开它",
+    "把 APK XAPK 或 APKS 文件拖到这个窗口即可安装",
+    "可以在独立窗口中打开实例 也可以在 全部实例 里把几个并排平铺",
+    "用 Ctrl+Shift+M 录制宏 再给它设一个在任何程序里都能用的快捷键",
+    "把实例的网络限速到 3G 或 EDGE 看看应用在信号差时表现如何",
+    "每个游戏都有自己的键位 也可以单独设置帧率",
 ]
 
 # Shorter names for the jump chips, so the whole row fits
@@ -570,7 +570,7 @@ class SettingsPage(Page):
         self.clear()
         host = self.host
         instance = controller.instance
-        self.intro("设置", f"{instance.name} 的设置，运行的是 {instance.android}。硬件改动在下次启动时生效。")
+        self.intro("设置", f"{instance.name} 的设置 运行的是 {instance.android} 硬件改动在下次启动时生效")
 
         name = QLineEdit(instance.name)
         name.setMaxLength(32)
@@ -596,18 +596,18 @@ class SettingsPage(Page):
         disk.currentIndexChanged.connect(lambda: host.set_storage(controller, disk.currentData()))
         restart = []
         if controller.state in ("on", "booting"):
-            restart = [divider(), row(label("重启 Android 以使用新的硬件设置。", "Muted"), None,
+            restart = [divider(), row(label("重启 Android 以使用新的硬件设置", "Muted"), None,
                                       button("重启", controller.restart, kind="secondary"))]
         notes = [label(note, "Muted", wrap=True) for note in instances.hardware_warnings(
             instance, host.instances, system.host_memory(), system.free_gigabytes(instance.folder))]
         self.add(card(label("性能", "Section"), *notes,
-                      setting("处理器", "核心越多，大型游戏越流畅。", cores), divider(),
-                      setting("内存", "4 GB 适合大多数应用和游戏。", memory), divider(),
-                      setting("显示", "平板为横屏，大多数游戏更适合。", display), divider(),
-                      setting("帧率", "在支持的游戏里越高越流畅，但更耗电。",
+                      setting("处理器", "核心越多 大型游戏越流畅", cores), divider(),
+                      setting("内存", "4 GB 适合大多数应用和游戏", memory), divider(),
+                      setting("显示", "平板为横屏 大多数游戏更适合", display), divider(),
+                      setting("帧率", "在支持的游戏里越高越流畅 但更耗电",
                               rate), divider(),
-                      setting("图形", "用显卡最快。如果 Android 启动时崩溃，依次试试“自动”和“软件”。", graphics), divider(),
-                      setting("存储空间", "用来装应用和游戏。大型游戏需要 64 GB 或更多。修改会清除这个实例的应用和数据。", disk), *restart))
+                      setting("图形", "用显卡最快 如果 Android 启动时崩溃 依次试试 自动 和 软件", graphics), divider(),
+                      setting("存储空间", "用来装应用和游戏 大型游戏需要 64 GB 或更多 修改会清除这个实例的应用和数据", disk), *restart))
 
         eco = Toggle(instance.eco)
         eco.toggled.connect(controller.set_eco)
@@ -630,18 +630,18 @@ class SettingsPage(Page):
                          instance.network)
         network.currentIndexChanged.connect(lambda: controller.set_network(network.currentData()))
         self.add(card(label("附加功能", "Section"),
-                      setting("节能模式", "绘制更少的帧并降低 Android 的 CPU 优先级。适合在后台挂机的游戏。", eco), divider(),
-                      setting("静音", f"静音这个实例的媒体和通知声音，让后台的游戏保持安静。{volume_text(controller.volume)}。"
+                      setting("节能模式", "绘制更少的帧并降低 Android 的 CPU 优先级 适合在后台挂机的游戏", eco), divider(),
+                      setting("静音", f"静音这个实例的媒体和通知声音 让后台的游戏保持安静 {volume_text(controller.volume)}"
                               if controller.on and controller.volume else
-                              "静音这个实例的媒体和通知声音，让后台的游戏保持安静。", muted), divider(),
-                      setting("随 Androidbox 启动", f"Androidbox 打开时就启动这个实例，包括由 {system.SIGN_IN_NAME} 启动时。", autostart), divider(),
-                      setting("摄像头", "让 Android 应用使用电脑的摄像头。下次启动 Android 时生效。", webcam), divider(),
-                      setting("拦截广告", "拦截应用和游戏里的广告网络。和内容来自同一服务器的广告(比如 YouTube 的)无法去除。", ads),
+                              "静音这个实例的媒体和通知声音 让后台的游戏保持安静", muted), divider(),
+                      setting("随 Androidbox 启动", f"Androidbox 打开时就启动这个实例 包括由 {system.SIGN_IN_NAME} 启动时", autostart), divider(),
+                      setting("摄像头", "让 Android 应用使用电脑的摄像头 下次启动 Android 时生效", webcam), divider(),
+                      setting("拦截广告", "拦截应用和游戏里的广告网络 和内容来自同一服务器的广告(比如 YouTube 的)无法去除", ads),
                       divider(),
-                      setting("无广告浏览器", "安装 Firefox 和 uBlock Origin，在所有网站(包括 YouTube)上拦截广告。", browser), divider(),
-                      setting("网络代理", "让这个实例的全部流量走代理：HTTP 填 主机:端口 或 用户名:密码@主机:端口，SOCKS5 填 socks5://用户名:密码@主机:端口。适合给每个实例分配不同的 IP。留空表示不使用。下次启动 Android 时生效。",
+                      setting("无广告浏览器", "安装 Firefox 和 uBlock Origin 在所有网站(包括 YouTube)上拦截广告", browser), divider(),
+                      setting("网络代理", "让这个实例的全部流量走代理 HTTP 填 主机:端口 或 用户名:密码@主机:端口 SOCKS5 填 socks5://用户名:密码@主机:端口 适合给每个实例分配不同的 IP 留空表示不使用 下次启动 Android 时生效",
                               proxy_box), divider(),
-                      setting("网络状况", "把这个实例的网速限制到手机网络的水平，看看应用或游戏表现如何。立即生效。",
+                      setting("网络状况", "把这个实例的网速限制到手机网络的水平 看看应用或游戏表现如何 立即生效",
                               network)))
 
         keep = QLineEdit(instance.keep_running)
@@ -656,9 +656,9 @@ class SettingsPage(Page):
             field.editingFinished.connect(lambda key=key, field=field: host.set_time(controller, key, field.text()))
             times[key] = field
         self.add(card(label("自动化", "Section"),
-                      setting("保持游戏运行", "游戏关闭或闪退时自动重新打开，适合挂机和刷资源的游戏。填它的包名(在“应用”页能看到)。留空表示关闭。", keep), divider(),
-                      setting("每天定时启动", "Androidbox 在这个时间启动实例，24 小时制，比如 08:30。Androidbox 需要开着，最小化到托盘也行。留空表示不启动。", times["start_at"]), divider(),
-                      setting("每天定时停止", "在这个时间关闭实例。留空表示不关闭。",
+                      setting("保持游戏运行", "游戏关闭或闪退时自动重新打开 适合挂机和刷资源的游戏 填它的包名(在 应用 页能看到) 留空表示关闭", keep), divider(),
+                      setting("每天定时启动", "Androidbox 在这个时间启动实例 24 小时制 比如 08:30 Androidbox 需要开着 最小化到托盘也行 留空表示不启动", times["start_at"]), divider(),
+                      setting("每天定时停止", "在这个时间关闭实例 留空表示不关闭",
                               times["stop_at"])))
 
         saved = controller.emulator.snapshots()
@@ -670,28 +670,28 @@ class SettingsPage(Page):
         remove.setEnabled(bool(saved))
         take = button("存档…", lambda: host.save_snapshot(controller), kind="secondary")
         self.add(card(label("存档", "Section"),
-                      setting("保存当前状态", "把实例原样保存下来，包括应用、数据和画面，之后可以回到这一刻。需要 Android 正在运行。", take), divider(),
-                      setting("回到某个存档", "读取之前保存的存档。之后做的所有操作都会丢失。", row(states, load, remove))))
+                      setting("保存当前状态", "把实例原样保存下来 包括应用 数据和画面 之后可以回到这一刻 需要 Android 正在运行", take), divider(),
+                      setting("回到某个存档", "读取之前保存的存档 之后做的所有操作都会丢失", row(states, load, remove))))
 
         preset = button("保存…", lambda: host.save_preset(controller), kind="secondary")
         backup = button("备份", lambda: host.back_up(controller), kind="secondary")
         self.add(card(label("保留", "Section"),
-                      setting("另存为预设", "把这个实例的处理器、内存、显示、帧率和附加功能保存到你的档案里，在任何使用这个档案的电脑上新建实例都能用同样的配置。", preset), divider(),
-                      setting("备份这个实例", "把它的应用、数据和设置保存成一个文件，可以在“全部实例”里恢复。", backup)))
+                      setting("另存为预设", "把这个实例的处理器 内存 显示 帧率和附加功能保存到你的档案里 在任何使用这个档案的电脑上新建实例都能用同样的配置", preset), divider(),
+                      setting("备份这个实例", "把它的应用 数据和设置保存成一个文件 可以在 全部实例 里恢复", backup)))
 
         redownload = button("重新下载", lambda: host.redownload_image(controller), kind="secondary")
         diagnose = button("保存…", lambda: host.collect_diagnostics(controller), kind="secondary")
         self.add(card(label("故障排查", "Section"),
-                      setting("诊断信息", "把 Android 日志、这个实例的设置以及一份问题摘要(比如 ARM 转译器崩溃)打包成一个 zip，方便附在 bug 报告里。", diagnose), divider(),
-                      setting(f"{instance.android} image", "从 Google 重新下载这个实例的 Android 系统镜像。Android 提示未通过 Play 保护机制认证，或者看起来坏了时值得一试。",
+                      setting("诊断信息", "把 Android 日志 这个实例的设置以及一份问题摘要(比如 ARM 转译器崩溃)打包成一个 zip 方便附在 bug 报告里", diagnose), divider(),
+                      setting(f"{instance.android} image", "从 Google 重新下载这个实例的 Android 系统镜像 Android 提示未通过 Play 保护机制认证 或者看起来坏了时值得一试",
                               redownload)))
 
         reset = button("恢复出厂设置", lambda: confirm(
-            host.dialog_parent(), "恢复出厂设置", f"清除 {instance.name} 上的所有应用和数据？此操作无法撤销。", "全部清除", controller.factory_reset, danger=True), kind="danger")
+            host.dialog_parent(), "恢复出厂设置", f"清除 {instance.name} 上的所有应用和数据 此操作无法撤销", "全部清除", controller.factory_reset, danger=True), kind="danger")
         delete = button("删除实例", lambda: host.delete_instance(controller), kind="danger")
         self.add(card(label("危险操作", "Section"),
-                      setting("恢复出厂设置", "清除所有应用和数据，像一台新手机。", reset), divider(),
-                      setting("删除实例", "移除这个实例及其中的一切。", delete)))
+                      setting("恢复出厂设置", "清除所有应用和数据 像一台新手机", reset), divider(),
+                      setting("删除实例", "移除这个实例及其中的一切", delete)))
         self.add_finder()
 
 
@@ -720,7 +720,7 @@ class InstancesPage(Page):
     def refresh(self):
         self.clear()
         host = self.host
-        self.intro("实例", "同时运行多个 Android，每个都有自己的应用、账号和设置。")
+        self.intro("实例", "同时运行多个 Android 每个都有自己的应用 账号和设置")
         running = any(c.state not in ("off", "crashed") for c in host.controllers.values())
         stop_all = button("全部停止", host.stop_all, kind="secondary")
         stop_all.setEnabled(running)
@@ -778,7 +778,7 @@ class InstancesPage(Page):
             self.update_live()
         else:
             self.add(card(label("创建第一个实例", "Heading"),
-                          label("实例就是一台独立的 Android，有自己的应用、账号和设置。",
+                          label("实例就是一台独立的 Android 有自己的应用 账号和设置",
                                 "Muted", wrap=True),
                           row(button("新建实例", host.new_instance), None)))
 
@@ -801,21 +801,21 @@ class InstancesPage(Page):
         access = Toggle(host.prefs["claude_access"])
         access.toggled.connect(lambda on: host.set_pref("claude_access", on))
         self.add(card(label("全局", "Section"),
-                      setting("同步输入", "把你在当前实例上的点击和按键同步到其他所有正在运行的实例。它们的显示设置相同时效果最好。", sync),
+                      setting("同步输入", "把你在当前实例上的点击和按键同步到其他所有正在运行的实例 它们的显示设置相同时效果最好", sync),
                       divider(),
-                      setting("显示帧率和资源占用", "在画面角落显示每秒帧数，以及模拟器占用的处理器和内存。", fps),
+                      setting("显示帧率和资源占用", "在画面角落显示每秒帧数 以及模拟器占用的处理器和内存", fps),
                       divider(),
-                      setting("紧凑工具栏", "让画面下方那排工具按钮变小。",
+                      setting("紧凑工具栏", "让画面下方那排工具按钮变小",
                               compact), divider(),
-                      setting("主题", "默认是“经典”。“故障风”与 wolklaw.dev 一致：靛蓝、薄荷绿、直角，还有时不时撕裂一下的洋红和青色分离效果。立即生效。", look), divider(),
-                      setting("检查更新", f"当前是 Androidbox {VERSION}（汉化版）。Androidbox 启动时以及运行期间每隔几小时会去 GitHub 检查是否有新版本。" + ("" if native.WINDOWS else
-                                                   "它只会提示你：在 SparkOS 上，新版本随系统更新一起推送。"), updates), divider(),
-                      setting("自动下载更新", "在后台下载新版本并用 GitHub 的校验值核对。安装前 Androidbox 会先问你要不要重启，不会自己重启。" + ("" if system.can_update() else
-                                                                "只有安装版才能这样做。"),
+                      setting("主题", "默认是 经典 故障风 与 wolklaw.dev 一致 靛蓝 薄荷绿 直角 还有时不时撕裂一下的洋红和青色分离效果 立即生效", look), divider(),
+                      setting("检查更新", f"当前是 Androidbox {VERSION}(汉化版) Androidbox 启动时以及运行期间每隔几小时会去 GitHub 检查是否有新版本 " + ("" if native.WINDOWS else
+                                                   "它只会提示你 在 SparkOS 上 新版本随系统更新一起推送"), updates), divider(),
+                      setting("自动下载更新", "在后台下载新版本并用 GitHub 的校验值核对 安装前 Androidbox 会先问你要不要重启 不会自己重启 " + ("" if system.can_update() else
+                                                                "只有安装版才能这样做"),
                               automatic), divider(),
-                      setting("立即检查更新", "马上去 GitHub 检查。", check_now), divider(),
-                      setting("游戏列表", "每天从 GitHub 读取一次共享的游戏兼容性列表，显示在“应用”页，并在你第一次打开某个游戏时推荐它的配置。不会上传任何东西。", shared_list), divider(),
-                      setting("允许 Claude Code 控制 Android", "让这台电脑上的 Claude Code 在正在运行的实例上点击、输入、截图和安装应用来测试，可以作为 MCP 服务器，也可以通过 Androidbox 文件夹里的辅助脚本。", access)))
+                      setting("立即检查更新", "马上去 GitHub 检查", check_now), divider(),
+                      setting("游戏列表", "每天从 GitHub 读取一次共享的游戏兼容性列表 显示在 应用 页 并在你第一次打开某个游戏时推荐它的配置 不会上传任何东西", shared_list), divider(),
+                      setting("允许 Claude Code 控制 Android", "让这台电脑上的 Claude Code 在正在运行的实例上点击 输入 截图和安装应用来测试 可以作为 MCP 服务器 也可以通过 Androidbox 文件夹里的辅助脚本", access)))
 
         tray = Toggle(host.prefs["close_to_tray"])
         tray.toggled.connect(lambda on: host.set_pref("close_to_tray", on))
@@ -832,19 +832,19 @@ class InstancesPage(Page):
         choose_storage = button("选择…", host.choose_default_storage, kind="secondary")
         default_storage_default = button("默认", host.clear_default_storage, kind="secondary")
         self.add(card(label("这台电脑", "Section"),
-                      setting("在托盘中保持运行", "关闭窗口时隐藏 Androidbox，Android 继续运行，挂机游戏不中断。从托盘图标退出。", tray), divider(),
+                      setting("在托盘中保持运行", "关闭窗口时隐藏 Androidbox Android 继续运行 挂机游戏不中断 从托盘图标退出", tray), divider(),
                       setting("开机自启" if native.WINDOWS else "登录时启动",
-                              "登录系统时在托盘中打开 Androidbox，并启动设置为“随 Androidbox 启动”的实例。", windows), divider(),
-                      setting("老板键", ("一个在任何程序中都生效的快捷键。按下后隐藏所有 Androidbox 窗口并让 Android 静音，再按一次恢复。需要 Ctrl、Alt、Shift 或 Win 加一个键。") if native.WINDOWS else
-                              "仅限 Windows：Linux 桌面不允许程序在别的程序占用键盘时监听按键。", boss), divider(),
-                      setting("Androidbox 文件存放位置", f"{paths.HOME}\nAndroid 镜像、实例和档案。如果这个磁盘空间不够，可以挪到别的盘。", move), divider(),
+                              "登录系统时在托盘中打开 Androidbox 并启动设置为 随 Androidbox 启动 的实例", windows), divider(),
+                      setting("老板键", ("一个在任何程序中都生效的快捷键 按下后隐藏所有 Androidbox 窗口并让 Android 静音 再按一次恢复 需要 Ctrl Alt Shift 或 Win 加一个键") if native.WINDOWS else
+                              "仅限 Windows Linux 桌面不允许程序在别的程序占用键盘时监听按键", boss), divider(),
+                      setting("Androidbox 文件存放位置", f"{paths.HOME}\nAndroid 镜像 实例和档案 如果这个磁盘空间不够 可以挪到别的盘", move), divider(),
                       setting("新实例的默认位置",
                               (default_storage or "和 Androidbox 本身同一个文件夹") +
-                              "\n新建实例时如果不另选位置，文件就放这里。适合把大型游戏放到系统盘以外。",
+                              "\n新建实例时如果不另选位置 文件就放这里 适合把大型游戏放到系统盘以外",
                               row(choose_storage, default_storage_default)), divider(),
                       setting("下载镜像源",
                               (f"已添加 {len(host.prefs['mirrors'])} 个" if host.prefs["mirrors"] else "仅 Google") +
-                              "\nGoogle 服务器慢或被墙时，从其他来源下载 Android 镜像和工具。下载内容仍会核对校验值。",
+                              "\nGoogle 服务器慢或被墙时 从其他来源下载 Android 镜像和工具 下载内容仍会核对校验值",
                               button("编辑…", lambda: host.edit_mirrors(self.refresh), kind="secondary"))))
 
         shortcuts = [("F11", "全屏"), ("Ctrl+Shift+S", "截图"), ("Ctrl+Shift+R", "录屏"),
@@ -865,7 +865,7 @@ class ProfilePage(Page):
     def refresh(self):
         self.clear()
         host = self.host
-        self.intro("档案", "档案把你的游戏键位、宏、预设和偏好设置放在一起。切换档案即可一次全部换掉，也可以在多台电脑间同步。")
+        self.intro("档案", "档案把你的游戏键位 宏 预设和偏好设置放在一起 切换档案即可一次全部换掉 也可以在多台电脑间同步")
         self.add(row(button("新建档案", host.new_profile),
                      button("导入档案", host.import_profile, kind="secondary"), None))
         current = profiles.active()
@@ -895,13 +895,13 @@ class ProfilePage(Page):
     def sync_card(self):
         host = self.host
         folder = profiles.sync_folder()
-        intro = label("选一个由 OneDrive、Dropbox、Google Drive 或 Syncthing 同步的文件夹。Androidbox 把档案存在那里，使用同一文件夹的电脑就能共享。Androidbox 自己不会上传任何东西，实例和其中的应用仍留在各自的电脑上。", "Muted", wrap=True)
+        intro = label("选一个由 OneDrive Dropbox Google Drive 或 Syncthing 同步的文件夹 Androidbox 把档案存在那里 使用同一文件夹的电脑就能共享 Androidbox 自己不会上传任何东西 实例和其中的应用仍留在各自的电脑上", "Muted", wrap=True)
         if not folder:
             return card(label("多台电脑间同步", "Section"), intro,
                         row(button("选择文件夹", host.choose_sync_folder, kind="secondary"), None))
         lines = [label("多台电脑间同步", "Section"), intro, pair("文件夹", folder)]
         if profiles.sync_missing():
-            warning = label("那个文件夹现在不可用，Androidbox 暂时使用这台电脑上的副本，等它恢复后再切回去。", "Small", wrap=True)
+            warning = label("那个文件夹现在不可用 Androidbox 暂时使用这台电脑上的副本 等它恢复后再切回去", "Small", wrap=True)
             styled(warning, lambda widget: widget.setStyleSheet(f"color: {COLORS['yellow']};"))
             lines.append(warning)
         lines.append(row(button("更换文件夹", host.choose_sync_folder, kind="secondary"),
@@ -912,7 +912,7 @@ class ProfilePage(Page):
         saved = profiles.presets()
         lines = [label(f"{current} 中的预设", "Section")]
         if not saved:
-            lines.append(label("还没有预设。打开某个实例的设置，选择“另存为预设”。新建实例时就会看到它们。", "Muted", wrap=True))
+            lines.append(label("还没有预设 打开某个实例的设置 选择 另存为预设 新建实例时就会看到它们", "Muted", wrap=True))
         for number, values in enumerate(saved):
             if number:
                 lines.append(divider())
@@ -930,7 +930,7 @@ class MacroEditor(Modal):
 
     def __init__(self, parent, controller, name):
         super().__init__(parent, f"编辑 {name}",
-                         "每一步是一次点击、滑动、长按、按键或智能步骤。可以修改等待时长，或删掉它。智能步骤会等待画面，或者根据画面内容决定下一步。",
+                         "每一步是一次点击 滑动 长按 按键或智能步骤 可以修改等待时长 或删掉它 智能步骤会等待画面 或者根据画面内容决定下一步",
                          width=700)
         self.controller = controller
         self.name = name
@@ -959,7 +959,7 @@ class MacroEditor(Modal):
             self.rows.takeAt(0).widget().deleteLater()
         found = macros.actions(self.macro())
         if not found:
-            self.rows.addWidget(label("这个宏已经没有步骤了。", "Muted"))
+            self.rows.addWidget(label("这个宏已经没有步骤了", "Muted"))
         for number, action in enumerate(found):
             wait = QDoubleSpinBox()
             wait.setRange(0.0, 600.0)
@@ -1091,7 +1091,7 @@ class StepSettings(Modal):
 
 
 def describe_for_settings(step):
-    return macros.describe_step(step) + "。要识别别的东西，请删掉这一步再重新添加。"
+    return macros.describe_step(step) + " 要识别别的东西 请删掉这一步再重新添加"
 
 
 class AreaPicker(QWidget):
@@ -1150,17 +1150,17 @@ class AreaPicker(QWidget):
 
 
 class WaitStepDialog(Modal):
-    AREA_HINT = ("框选一个只在合适时机出现的东西，比如某个按钮或标题。这是现在的画面。")
+    AREA_HINT = ("框选一个只在合适时机出现的东西 比如某个按钮或标题 这是现在的画面")
 
     def __init__(self, parent, bridge, display, pixmap, on_add):
-        super().__init__(parent, "添加智能步骤", "让宏等待游戏，或者根据画面内容决定下一步。", width=700)
+        super().__init__(parent, "添加智能步骤", "让宏等待游戏 或者根据画面内容决定下一步", width=700)
         self.bridge = bridge
         self.display = display
         self.on_add = on_add
         self.kind = choice([("等到框选区域变成现在这个样子", "area"),
                             ("等到画面不再变化(加载画面)", "still"),
-                            ("如果框选区域是现在这个样子，就执行接下来的步骤", "if"),
-                            ("重复接下来的步骤，直到框选区域变成现在这个样子", "until"),
+                            ("如果框选区域是现在这个样子 就执行接下来的步骤", "if"),
+                            ("重复接下来的步骤 直到框选区域变成现在这个样子", "until"),
                             ("无论框选的图片出现在哪里都点击它", "find")], "area")
         self.kind.currentIndexChanged.connect(self.kind_changed)
         self.picker = AreaPicker(pixmap)
@@ -1187,7 +1187,7 @@ class WaitStepDialog(Modal):
         area = kind in macros.AREA_KINDS or kind == "find"
         for widget in (self.picker, self.hint, self.tolerance):
             widget.setVisible(area)
-        self.hint.setText("在按钮或图标周围框一个小框。宏会在整个画面上寻找它，并点击它的中心。" if kind == "find" else self.AREA_HINT)
+        self.hint.setText("在按钮或图标周围框一个小框 宏会在整个画面上寻找它 并点击它的中心" if kind == "find" else self.AREA_HINT)
         self.hold.setVisible(kind == "still")
         self.timeout.setVisible(kind in ("area", "still", "find"))
         self.give_up.setVisible(kind in ("area", "still", "find"))
@@ -1204,26 +1204,26 @@ class WaitStepDialog(Modal):
             return True
         region = self.picker.chosen()
         if not region:
-            self.hint.setText("先框选画面上要识别的部分。")
+            self.hint.setText("先框选画面上要识别的部分")
             return False
         region = vision.clean_region(region)
         if kind == "find":
             picture = macros.mark_picture(self.bridge, self.display, region)
             if picture is None:
-                self.hint.setText("无法读取画面，请重试。")
+                self.hint.setText("无法读取画面 请重试")
                 return False
             if max(picture["w"], picture["h"]) > vision.MAX_PICTURE:
-                self.hint.setText("这个框太大，没法搜索。只框住按钮或图标，框小一点。")
+                self.hint.setText("这个框太大 没法搜索 只框住按钮或图标 框小一点")
                 return False
             if vision.flat(vision.decode(picture["pixels"])):
-                self.hint.setText("这块画面几乎是纯色，几乎哪里都能匹配上。请把图标的边缘或图案也框进去。")
+                self.hint.setText("这块画面几乎是纯色 几乎哪里都能匹配上 请把图标的边缘或图案也框进去")
                 return False
             self.on_add([macros.new_step("find", region, picture=picture, tolerance=self.tolerance.currentData(),
                                          timeout=timeout, then=then, display=self.display)], 1)
             return True
         seen = macros.look(self.bridge, self.display, {"wait": "area", "region": region})
         if seen is None:
-            self.hint.setText("无法读取画面，请重试。")
+            self.hint.setText("无法读取画面 请重试")
             return False
         step = macros.new_step(kind, region, vision.encode(seen), self.tolerance.currentData(), timeout, then=then,
                                repeats=self.repeats.currentData())
@@ -1255,9 +1255,9 @@ class LibraryPage(Page):
     def refresh(self, controller):
         self.clear()
         host = self.host
-        self.intro("应用和游戏", f"{controller.instance.name} 上安装的内容。可以打开应用、给游戏单独设置帧率，或在桌面上创建快捷方式。")
+        self.intro("应用和游戏", f"{controller.instance.name} 上安装的内容 可以打开应用 给游戏单独设置帧率 或在桌面上创建快捷方式")
         if not controller.on:
-            self.add(card(label("启动 Android 才能看到已安装的内容。", "Muted"),
+            self.add(card(label("启动 Android 才能看到已安装的内容", "Muted"),
                           row(button("启动 Android", controller.start), None)))
             return
         if controller.apps is None:
@@ -1288,7 +1288,7 @@ class LibraryPage(Page):
         for package in sorted(controller.apps, key=lambda p: (p not in controller.running, app_name(p).lower())):
             name = app_name(package)
             own = profiles.game(package).get("fps", 0)
-            rates = [("帧率：与实例相同", 0), *[(f"{fps} FPS", fps) for fps in GAME_FRAME_RATES]]
+            rates = [("帧率 与实例相同", 0), *[(f"{fps} FPS", fps) for fps in GAME_FRAME_RATES]]
             rate = choice(rates, own)
             rate.setMinimumWidth(210)
             rate.currentIndexChanged.connect(lambda _, p=package, box=rate: host.set_game_fps(controller, p,
@@ -1324,7 +1324,7 @@ class LibraryPage(Page):
 
         if rows:
             heading = label("", "Section")
-            nothing = label("没有匹配的应用。", "Muted")
+            nothing = label("没有匹配的应用", "Muted")
 
             def narrow(text):
                 self.query = text
@@ -1341,11 +1341,11 @@ class LibraryPage(Page):
             narrow(self.query)
             self.add(card(heading, nothing, *rows, spacing=12))
         else:
-            self.add(card(label("还没有安装任何东西。可以从 Google Play 获取应用，或者把 APK 文件拖到画面上。",
+            self.add(card(label("还没有安装任何东西 可以从 Google Play 获取应用 或者把 APK 文件拖到画面上",
                                 "Muted", wrap=True)))
 
     def list_line(self, controller, listed):
-        line = label(f"游戏列表：{gamelist.summary(listed, controller.instance.api)}", "Small")
+        line = label(f"游戏列表 {gamelist.summary(listed, controller.instance.api)}", "Small")
         tone = {"yes": "green", "partly": "yellow", "no": "red"}[listed["works"]]
         styled(line, lambda widget: widget.setStyleSheet(f"color: {COLORS[tone]};"))
         if listed.get("notes"):
@@ -1414,9 +1414,9 @@ class GameListPage(Page):
         self.clear()
         host = self.host
         controller = host.active()
-        self.intro("游戏列表", "由测试过的玩家提供的游戏在 Androidbox 上的运行情况。可以用某个游戏的配置直接获得它的帧率和键位，也可以添加你测试过的游戏。")
+        self.intro("游戏列表", "由测试过的玩家提供的游戏在 Androidbox 上的运行情况 可以用某个游戏的配置直接获得它的帧率和键位 也可以添加你测试过的游戏")
         if not host.prefs["game_list"]:
-            self.add(card(label("游戏列表已关闭，Androidbox 不会从 GitHub 读取它。", "Muted",
+            self.add(card(label("游戏列表已关闭 Androidbox 不会从 GitHub 读取它", "Muted",
                                 wrap=True),
                           row(button("打开", lambda: (host.set_pref("game_list", True), self.fetch())), None)))
             return
@@ -1427,7 +1427,7 @@ class GameListPage(Page):
         elif checked:
             status = f"{plural(len(games), '个游戏')}  ·  更新于{when(time.time() - checked)}"
         else:
-            status = "还没有从 GitHub 读取过。"
+            status = "还没有从 GitHub 读取过"
         fetch = button("立即检查", self.fetch, kind="secondary")
         fetch.setEnabled(not self.fetching)
         contribute = button("添加游戏", lambda: host.open_link(gamelist.CONTRIBUTE), kind="secondary")
@@ -1435,7 +1435,7 @@ class GameListPage(Page):
         if not games:
             if not checked and not self.fetching:
                 self.fetch()
-            self.add(card(label("暂时没有内容。第一次打开时会从 GitHub 下载列表，并保存下来供离线时使用。", "Muted", wrap=True)))
+            self.add(card(label("暂时没有内容 第一次打开时会从 GitHub 下载列表 并保存下来供离线时使用", "Muted", wrap=True)))
             return
 
         installed = set(controller.apps or []) if controller and controller.on else set()
@@ -1450,7 +1450,7 @@ class GameListPage(Page):
         self.add(row(search, only, None))
 
         heading = label("", "Section")
-        nothing = label("没有匹配的游戏。", "Muted")
+        nothing = label("没有匹配的游戏", "Muted")
         rows = []
         for entry in sorted(games.values(), key=lambda found: found["name"].lower()):
             line = self.game_row(controller, entry, entry["package"] in installed)
@@ -1517,7 +1517,7 @@ class GameListPage(Page):
 
         def failed(_):
             self.fetching = False
-            self.host.toast("无法从 GitHub 读取游戏列表，已保留现有的副本", "bad")
+            self.host.toast("无法从 GitHub 读取游戏列表 已保留现有的副本", "bad")
             if self.host.page == "gamelist":
                 self.refresh()
 
@@ -1547,7 +1547,7 @@ class SetupPage(QWidget):
                         alignment=Qt.AlignmentFlag.AlignHCenter)
         self.title = label("欢迎使用 Androidbox", "Heading")
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.text = label(f"Androidbox 会直接从 Google 下载官方 Android 模拟器和带 Google Play 的 {installer.IMAGE_NAME}。", "Muted", wrap=True)
+        self.text = label(f"Androidbox 会直接从 Google 下载官方 Android 模拟器和带 Google Play 的 {installer.IMAGE_NAME}", "Muted", wrap=True)
         self.text.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.detail = label("正在检查下载大小…", "Small")
         self.detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1557,7 +1557,7 @@ class SetupPage(QWidget):
         self.action.setEnabled(False)
         self.legal = button("Android SDK 许可协议", self.show_license, kind="link")
         self.legal.hide()
-        self.mirrors = button("下载慢或被墙？使用镜像源", lambda: self.host.edit_mirrors(self.retry),
+        self.mirrors = button("下载慢或被墙 使用镜像源", lambda: self.host.edit_mirrors(self.retry),
                               kind="link")
         for widget in (self.title, self.text, self.detail, self.bar):
             inner.addWidget(widget)
@@ -1579,12 +1579,12 @@ class SetupPage(QWidget):
         missing = [package for package in self.packages if not package.installed]
         size = sum(package.size for package in missing) / 1e9
         if self.detail.styleSheet() == "":
-            self.detail.setText(f"{size:.1f} GB，只需下载一次。继续即表示你接受下方的许可协议。")
+            self.detail.setText(f"{size:.1f} GB 只需下载一次 继续即表示你接受下方的许可协议")
         self.action.setEnabled(True)
         self.legal.show()
 
     def offline(self, error):
-        self.detail.setText("无法连接 Google，请检查网络连接。")
+        self.detail.setText("无法连接 Google 请检查网络连接")
         styled(self.detail, lambda widget: widget.setStyleSheet(f"color: {COLORS['red']};"))
         self.action.setText("重试")
         self.action.setEnabled(True)
@@ -1622,7 +1622,7 @@ class SetupPage(QWidget):
         verb = {"download": "正在下载", "verify": "正在校验", "unpack": "正在解压"}[stage]
         amount = f"  ·  {done / 1e6:,.0f} / {total / 1e6:,.0f} MB" if stage == "download" else ""
         self.text.setText(f"{verb} {name}…")
-        self.detail.setText(f"第 {index + 1} 步，共 {count} 步{amount}")
+        self.detail.setText(f"第 {index + 1} 步 共 {count} 步{amount}")
         self.bar.set_fraction(done / max(total, 1))
 
     def installed(self, _):
@@ -1632,7 +1632,7 @@ class SetupPage(QWidget):
         self.title.setText("欢迎使用 Androidbox")
         self.action.show()
         self.mirrors.show()
-        self.begin(f"安装中止：{error}")
+        self.begin(f"安装中止 {error}")
 
 
 class NoAccelerationPage(QWidget):
@@ -1644,8 +1644,8 @@ class NoAccelerationPage(QWidget):
         layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         box = card(avatar(ICONS["info"], "yellow", 64, glyph=True),
                    label("开启虚拟化", "Heading"),
-                   label("Android 需要“Windows 虚拟机监控程序平台”。请在“启用或关闭 Windows 功能”里打开它，重启电脑，再重新打开 Androidbox。" if native.WINDOWS else
-                         "Android 需要 KVM。请在 BIOS 中开启虚拟化(SVM 或 VT-x)，并确保当前用户能打开 /dev/kvm：把自己加入 kvm 组，重新登录，再重新打开 Androidbox。", "Muted", wrap=True),
+                   label("Android 需要 Windows 虚拟机监控程序平台 请在 启用或关闭 Windows 功能 里打开它 重启电脑 再重新打开 Androidbox" if native.WINDOWS else
+                         "Android 需要 KVM 请在 BIOS 中开启虚拟化(SVM 或 VT-x) 并确保当前用户能打开 /dev/kvm 把自己加入 kvm 组 重新登录 再重新打开 Androidbox", "Muted", wrap=True),
                    *([button("打开 Windows 功能", lambda: subprocess.Popen(["OptionalFeatures.exe"]),
                              size="large")] if native.WINDOWS else []),
                    button("再次检查", host.check_acceleration, kind="secondary", size="large"))

@@ -27,13 +27,13 @@ TILT_STEP = 0.25
 TILT_INTERVAL = 0.016
 DIRECTION_NAMES = ["上", "左", "下", "右"]
 HINTS = {
-    None: "点击放置按键。拖动可移动，右键删除，滚轮调整大小。",
-    "aim": "按下用来开关射击模式的键。滚动滚轮调整灵敏度。",
-    "look": "按下环视时要按住的键。滚动滚轮调整灵敏度。",
+    None: "点击放置按键 拖动可移动 右键删除 滚轮调整大小",
+    "aim": "按下用来开关射击模式的键 滚动滚轮调整灵敏度",
+    "look": "按下环视时要按住的键 滚动滚轮调整灵敏度",
     "turbo": "按下按住即连点的键",
-    "toggle": "按下按一次按住、再按一次松开的键",
-    "macro": "按下播放宏的键，再把标签移到你想要的位置",
-    "swipe": "按下这次滑动对应的键，再拖动箭头尖端调整方向",
+    "toggle": "按下按一次按住 再按一次松开的键",
+    "macro": "按下播放宏的键 再把标签移到你想要的位置",
+    "swipe": "按下这次滑动对应的键 再拖动箭头尖端调整方向",
 }
 
 ANDROID_KEYS = {
@@ -219,7 +219,7 @@ class EditBar(QFrame):
         for text, action in (("摇杆", phone.add_joystick), ("瞄准(射击模式)", phone.add_aim),
                              ("环视(按住瞄准)", phone.add_look), ("开火", phone.add_fire),
                              ("开镜", phone.add_scope), ("技能(MOBA 施法)", phone.add_skill),
-                             ("连点", phone.add_turbo), ("长按(冲刺、自动跑)", phone.add_toggle),
+                             ("连点", phone.add_turbo), ("长按(冲刺 自动跑)", phone.add_toggle),
                              ("滑动", phone.add_swipe), ("重力感应(倾斜设备)", phone.add_tilt)):
             menu.addAction(text, action)
         self.macro_menu = menu.addMenu("运行宏")
@@ -236,7 +236,7 @@ class EditBar(QFrame):
         for macro in saved:
             self.macro_menu.addAction(macro["name"], lambda name=macro["name"]: phone.add_macro(name))
         if not saved:
-            self.macro_menu.addAction("还没有宏，请先录制一个").setEnabled(False)
+            self.macro_menu.addAction("还没有宏 请先录制一个").setEnabled(False)
 
 
 class PhoneView(QWidget):
@@ -603,7 +603,7 @@ class PhoneView(QWidget):
         QCursor.setPos(self.lock_point)
         if quiet:
             return
-        self.host.toast(f"射击模式：移动鼠标瞄准。按 {self.engine.aim_control().key} 找回鼠标指针")
+        self.host.toast(f"射击模式 移动鼠标瞄准 按 {self.engine.aim_control().key} 找回鼠标指针")
 
     def stop_shooting(self):
         if not self.shooting:
@@ -852,7 +852,7 @@ class PhoneView(QWidget):
         self.bind_step = 0
         kind = self.controls[index].kind if index is not None else None
         if kind in keymap.FOUR_KEYS:
-            hint = f"按下“{DIRECTION_NAMES[self.bind_step]}”方向的键"
+            hint = f"按下 {DIRECTION_NAMES[self.bind_step]} 方向的键"
         else:
             hint = HINTS.get(kind, "为这个位置按一个键或手柄按钮")
         self.edit_bar.hint.setText(hint)
@@ -908,7 +908,7 @@ class PhoneView(QWidget):
         if control.kind in keymap.FOUR_KEYS:
             control.keys[self.bind_step] = name
             self.bind_step = (self.bind_step + 1) % 4
-            self.edit_bar.hint.setText(f"按下“{DIRECTION_NAMES[self.bind_step]}”方向的键")
+            self.edit_bar.hint.setText(f"按下 {DIRECTION_NAMES[self.bind_step]} 方向的键")
         else:
             control.key = name
         self.save_controls()

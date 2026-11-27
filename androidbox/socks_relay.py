@@ -53,7 +53,7 @@ def socks5_handshake(sock, target_host, target_port, user="", password=""):
     sock.sendall(b"\x05\x01\x00" + address(target_host) + struct.pack(">H", target_port))
     head = recv_exact(sock, 4)
     if head[1] != 0:
-        raise ProxyError(f"代理无法连接到 {target_host}:{target_port}({SOCKS_REPLIES.get(head[1], '错误')}，代码 {head[1]})")
+        raise ProxyError(f"代理无法连接到 {target_host}:{target_port}({SOCKS_REPLIES.get(head[1], '错误')} 代码 {head[1]})")
     skip = {1: 4, 4: 16}.get(head[3])
     if skip is None:
         skip = recv_exact(sock, 1)[0]
@@ -87,7 +87,7 @@ def http_connect(sock, target_host, target_port, user="", password=""):
     if status == "407":
         raise ProxyError("代理拒绝了用户名或密码")
     if reply[:1] == "\x05":
-        raise ProxyError("这是 SOCKS5 代理：请填成 socks5://用户名:密码@主机:端口")
+        raise ProxyError("这是 SOCKS5 代理 请填成 socks5://用户名:密码@主机:端口")
     if not reply:
         raise ProxyError("代理关闭了连接")
     raise ProxyError(f"代理返回了错误({status or '不是 HTTP 应答'})")
@@ -121,7 +121,7 @@ def describe(error, host, port, timeout):
     if isinstance(error, TimeoutError):
         return f"{host}:{port} 在 {timeout} 秒内没有响应"
     if isinstance(error, ConnectionRefusedError):
-        return f"{host}:{port} 拒绝了连接，那里没有服务在监听"
+        return f"{host}:{port} 拒绝了连接 那里没有服务在监听"
     return str(error)
 
 
@@ -174,7 +174,7 @@ def check(kind, host, port, user="", password="", timeout=10):
     if not failed:
         return True, f"代理可用({'SOCKS5' if kind == 'socks' else 'HTTP'})"
     if failed.key in ("lookup", "connect"):
-        return False, f"无法使用代理：{failed.detail}"
+        return False, f"无法使用代理 {failed.detail}"
     return False, failed.detail[:1].upper() + failed.detail[1:]
 
 

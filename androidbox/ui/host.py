@@ -92,7 +92,7 @@ class ScreenActions:
         controller = self.active()
         if controller:
             controller.set_eco(not controller.instance.eco)
-            self.toast("节能模式已开启：更少的帧，更低的 CPU 占用" if controller.instance.eco else "节能模式已关闭")
+            self.toast("节能模式已开启 更少的帧 更低的 CPU 占用" if controller.instance.eco else "节能模式已关闭")
         self.refresh_tools()
 
     def toggle_sync(self):
@@ -148,7 +148,7 @@ class ScreenActions:
         controller = self.live()
         if not controller:
             return
-        modal = Modal(self.dialog_parent(), "设置位置", "应用会把这里当作设备的 GPS 位置。")
+        modal = Modal(self.dialog_parent(), "设置位置", "应用会把这里当作设备的 GPS 位置")
         place = QComboBox()
         place.addItem("自定义", None)
         for name, spot in PLACES.items():
@@ -166,7 +166,7 @@ class ScreenActions:
             try:
                 lat, lng = float(latitude.text()), float(longitude.text())
             except ValueError:
-                self.toast("请输入数字，比如 40.7128 和 -74.0060", "bad")
+                self.toast("请输入数字 比如 40.7128 和 -74.0060", "bad")
                 return False
             if not (-90 <= lat <= 90 and -180 <= lng <= 180):
                 self.toast("这个位置超出了地图范围", "bad")

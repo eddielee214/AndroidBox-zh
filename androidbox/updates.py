@@ -109,7 +109,7 @@ def download(release, progress):
             progress(done, release.size)
     if done != release.size or digest.hexdigest() != release.sha256:
         partial.unlink(missing_ok=True)
-        raise RuntimeError("下载的文件和 GitHub 发布的不一致，已丢弃")
+        raise RuntimeError("下载的文件和 GitHub 发布的不一致 已丢弃")
     file = folder() / release.name
     partial.replace(file)
     return file

@@ -152,11 +152,11 @@ def actions(macro):
 def describe_step(step):
     kind = step.get("wait")
     if kind == "if":
-        return "如果框选区域看起来一样，就执行到“结束如果”为止的步骤"
+        return "如果框选区域看起来一样 就执行到 结束如果 为止的步骤"
     if kind == "end":
         return "结束如果"
     if kind == "repeat":
-        return "重复执行到“直到”为止的步骤"
+        return "重复执行到 直到 为止的步骤"
     if kind == "until":
         return f"直到框选区域看起来一样(最多 {step.get('max', 50)} 次)"
     limit = f"最多 {step['timeout']:g} 秒" if step.get("timeout") else "不限时"
@@ -178,7 +178,7 @@ def describe(action):
     (x1, y1), (x2, y2) = points[0], points[-1]
     seconds = action["end"] - action["start"]
     if max(abs(x2 - x1), abs(y2 - y1)) > TAP_TRAVEL:
-        return f"从 {x1}, {y1} 滑动到 {x2}, {y2}，用时 {seconds:.1f} 秒"
+        return f"从 {x1}, {y1} 滑动到 {x2}, {y2} 用时 {seconds:.1f} 秒"
     if seconds >= TAP_SECONDS:
         return f"在 {x1}, {y1} 长按 {seconds:.1f} 秒"
     return f"点击 {x1}, {y1}"
@@ -433,7 +433,7 @@ class Player:
                     result = wait_for(self.bridge, self.display, payload, self.stopped)
                     delay += time.monotonic() - before
                     if result is False and payload.get("then", "stop") == "stop":
-                        self.note(f"宏已停止：“{describe_step(payload)}”超时未完成")
+                        self.note(f"宏已停止 {describe_step(payload)} 超时未完成")
                         self.stopped.set()
                 elif kind == "find":
                     before = time.monotonic()
@@ -442,7 +442,7 @@ class Player:
                     if point:
                         tap(self.bridge, payload.get("display") or self.display, point, self.stopped)
                     elif point is False and payload.get("then", "stop") == "stop":
-                        self.note(f"宏已停止：“{describe_step(payload)}”超时未完成")
+                        self.note(f"宏已停止 {describe_step(payload)} 超时未完成")
                         self.stopped.set()
                 elif kind == "if" and index - 1 in pairs and not matches(self.bridge, self.display, payload):
                     end = pairs[index - 1]
@@ -452,7 +452,7 @@ class Player:
                     count = repeated[index - 1] = repeated.get(index - 1, 0) + 1
                     if count >= payload.get("max", 50):
                         if payload.get("then", "stop") == "stop":
-                            self.note(f"宏已停止：重复了 {count} 次，框选区域始终没有变成一样")
+                            self.note(f"宏已停止 重复了 {count} 次 框选区域始终没有变成一样")
                             self.stopped.set()
                         continue
                     if self.stopped.wait(POLL):

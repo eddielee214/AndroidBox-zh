@@ -166,7 +166,7 @@ def summary(found, api=None):
     if wanted:
         text += f"(于 {android_name(wanted)})"
     if wanted and api and wanted != api:
-        return f"{text}，当前是 {android_name(api)}"
+        return f"{text} 当前是 {android_name(api)}"
     if found.get("fps") or found.get("controls"):
         text += "  ·  有配置"
     return text

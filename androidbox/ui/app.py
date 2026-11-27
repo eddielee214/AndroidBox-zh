@@ -71,7 +71,7 @@ def files_missing():
     box.setWindowTitle(TITLE)
     box.setIcon(QMessageBox.Icon.Warning)
     box.setText("找不到 Androidbox 的文件")
-    box.setInformativeText(f"Androidbox 把文件存放在 {paths.HOME}，但这个文件夹现在不可用。如果它在已拔出的硬盘上，请插上后重新打开 Androidbox。也可以在默认文件夹里从头开始。")
+    box.setInformativeText(f"Androidbox 把文件存放在 {paths.HOME} 但这个文件夹现在不可用 如果它在已拔出的硬盘上 请插上后重新打开 Androidbox 也可以在默认文件夹里从头开始")
     fresh = box.addButton("使用默认文件夹", QMessageBox.ButtonRole.AcceptRole)
     box.addButton("退出", QMessageBox.ButtonRole.RejectRole)
     box.exec()

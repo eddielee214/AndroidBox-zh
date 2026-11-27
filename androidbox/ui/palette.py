@@ -16,7 +16,7 @@ class Palette(Modal):
         self.secret = secret
         self.on_secret = on_secret
         self.field = QLineEdit()
-        self.field.setPlaceholderText("试试：截图、代理、启动、存档")
+        self.field.setPlaceholderText("试试 截图 代理 启动 存档")
         self.field.textChanged.connect(self.narrow)
         self.field.installEventFilter(self)
         self.results = QListWidget()

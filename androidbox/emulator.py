@@ -364,7 +364,7 @@ class Emulator:
         while process.poll() is None:
             if time.monotonic() > deadline:
                 process.kill()
-                return False, "复制耗时太久，已停止"
+                return False, "复制耗时太久 已停止"
             if progress and size:
                 done = self.remote_size(target)
                 if done is not None:

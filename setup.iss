@@ -42,23 +42,23 @@ AppMutex=Local\Androidbox,Local\DroidCore
 CloseApplications=no
 
 [Languages]
-; 汉化版：安装向导的简体中文语言文件取自 Inno Setup 官方仓库 is-6_7_1 标签的
+; 汉化版 安装向导的简体中文语言文件取自 Inno Setup 官方仓库 is-6_7_1 标签的
 ; Files/Languages/Unofficial/ChineseSimplified.isl(CI 用的 6.7.1 还没把它列为自带语言)
 Name: "chinesesimp"; MessagesFile: "installer\ChineseSimplified.isl"
 
 [Messages]
-WelcomeLabel1=在电脑上运行 Android。%n没有广告。
-WelcomeLabel2=Androidbox 用你的显卡运行 Google 官方的 Android 模拟器，带 Google Play、游戏键位，还能同时运行多个 Android。%n%n即将安装 Androidbox {#AppVersion}（汉化版）。Android 本身会在第一次打开时从 Google 下载。
-LicenseLabel=Androidbox 是免费的开源软件，以下是它的许可协议。
-SelectTasksLabel2=除了安装 Androidbox，还要让安装程序做些什么？
+WelcomeLabel1=在电脑上运行 Android %n没有广告
+WelcomeLabel2=Androidbox 用你的显卡运行 Google 官方的 Android 模拟器 带 Google Play 游戏键位 还能同时运行多个 Android %n%n即将安装 Androidbox {#AppVersion}（汉化版） Android 本身会在第一次打开时从 Google 下载
+LicenseLabel=Androidbox 是免费的开源软件 以下是它的许可协议
+SelectTasksLabel2=除了安装 Androidbox 还要让安装程序做些什么
 FinishedHeadingLabel=Androidbox 已就绪
-FinishedLabelNoIcons=Androidbox 已安装。打开它并选择“下载并安装”来获取 Android。
-FinishedLabel=Androidbox 已安装。从开始菜单打开它，并选择“下载并安装”来获取 Android。
-FinishedRestartLabel=Windows 需要重启才能完成开启“Windows 虚拟机监控程序平台”，Android 运行需要它。现在重启吗？
+FinishedLabelNoIcons=Androidbox 已安装 打开它并选择 下载并安装 来获取 Android
+FinishedLabel=Androidbox 已安装 从开始菜单打开它 并选择 下载并安装 来获取 Android
+FinishedRestartLabel=Windows 需要重启才能完成开启 Windows 虚拟机监控程序平台 Android 运行需要它 现在重启吗
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "hypervisor"; Description: "开启 Windows 虚拟机监控程序平台(没有它 Android 无法启动，需要重启)"; GroupDescription: "Windows："; Check: HypervisorOff
+Name: "hypervisor"; Description: "开启 Windows 虚拟机监控程序平台(没有它 Android 无法启动 需要重启)"; GroupDescription: "Windows"; Check: HypervisorOff
 
 [Files]
 Source: "dist\Androidbox\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -118,8 +118,8 @@ begin
           '', SW_HIDE, ewWaitUntilTerminated, Code) and ((Code = 0) or (Code = 3010)) then
     Restart := True
   else
-    SuppressibleMsgBox('Windows 没能开启“Windows 虚拟机监控程序平台”。第一次打开 Androidbox 时，' +
-                       '它会告诉你如何手动开启。', mbInformation, MB_OK, IDOK);
+    SuppressibleMsgBox('Windows 没能开启 Windows 虚拟机监控程序平台 第一次打开 Androidbox 时 ' +
+                       '它会告诉你如何手动开启', mbInformation, MB_OK, IDOK);
 end;
 
 // Earlier versions installed for the current user only. Remove that copy when installing for everyone, so there
@@ -171,9 +171,9 @@ begin
   Shown := Data;
   if (Moved <> '') and DirExists(Moved) then
     Shown := Moved;
-  if MsgBox('同时删除你的 Android 镜像、实例和档案吗？' + #13#10 + #13#10 +
+  if MsgBox('同时删除你的 Android 镜像 实例和档案吗 ' + #13#10 + #13#10 +
             Shown + #13#10 + #13#10 +
-            '选择“否”可以保留它们，以后重新安装时继续使用。',
+            '选择 否 可以保留它们 以后重新安装时继续使用',
             mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
   begin
     if Moved <> '' then

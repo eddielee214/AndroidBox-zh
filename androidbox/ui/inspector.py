@@ -104,5 +104,5 @@ class Inspector(QWidget):
             self.layout_.addWidget(card(label("宏", "Section"), *plays, spacing=10))
         else:
             self.layout_.addWidget(card(label("宏", "Section"),
-                                        label("用 Ctrl+Shift+M 录一个，就会出现在这里。", "Small",
+                                        label("用 Ctrl+Shift+M 录一个 就会出现在这里", "Small",
                                               wrap=True), spacing=10))

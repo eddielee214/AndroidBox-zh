@@ -125,7 +125,7 @@ def test_proxy(text):
     if not text.strip():
         return False, "请先填写代理"
     if not proxy:
-        return False, "这看起来不像代理地址。试试 主机:端口 或 socks5://用户名:密码@主机:端口"
+        return False, "这看起来不像代理地址 试试 主机:端口 或 socks5://用户名:密码@主机:端口"
     return socks_relay.check(*proxy)
 
 
@@ -136,9 +136,9 @@ def hardware_warnings(instance, everyone, host_megabytes, free_gb, reserved=4096
     others = [other for other in everyone if other.id != instance.id]
     total = instance.ram + sum(other.ram for other in others)
     if others and total > host_megabytes - reserved:
-        notes.append(f"所有实例合计设置了 {total / 1024:.0f} GB 内存，而这台电脑只有 {host_megabytes / 1024:.0f} GB。同时运行它们可能让系统变慢，或者导致 Android 被关闭。请调低其中一些，或者少开几个。")
+        notes.append(f"所有实例合计设置了 {total / 1024:.0f} GB 内存 而这台电脑只有 {host_megabytes / 1024:.0f} GB 同时运行它们可能让系统变慢 或者导致 Android 被关闭 请调低其中一些 或者少开几个")
     if free_gb < 10:
-        notes.append(f"这个实例所在的磁盘只剩 {free_gb:.0f} GB 可用空间。Android 需要空间增长，磁盘满了就会停止运行。请清理一些空间，或者把实例移到别的磁盘。")
+        notes.append(f"这个实例所在的磁盘只剩 {free_gb:.0f} GB 可用空间 Android 需要空间增长 磁盘满了就会停止运行 请清理一些空间 或者把实例移到别的磁盘")
     return notes
 
 
@@ -151,7 +151,7 @@ def proxy_label(text):
         if "@" in text:
             return re.sub(r"^((?:[A-Za-z][A-Za-z0-9+.-]*://)?).*@", r"\1***@", text)
         if text.count(":") >= 3:
-            return "(不是代理地址；可能包含登录信息，已隐藏)"
+            return "(不是代理地址 可能包含登录信息 已隐藏)"
         return text
     kind, host, port, user, _ = proxy
     return f"{'socks5' if kind == 'socks' else 'http'}://{'***@' if user else ''}{host}:{port}"

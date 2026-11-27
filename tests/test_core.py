@@ -167,12 +167,12 @@ class AppsPage(unittest.TestCase):
             return [label.text() for label in page.findChildren(QLabel) if label.isVisible()]
 
         self.assertIn("已安装 · 2 个中的 1 个", texts())
-        self.assertNotIn("没有匹配的应用。", texts())
+        self.assertNotIn("没有匹配的应用", texts())
         page.findChild(QLineEdit).setText("nothing like this")
-        self.assertIn("没有匹配的应用。", texts())
+        self.assertIn("没有匹配的应用", texts())
         page.findChild(QLineEdit).setText("")
         self.assertIn("已安装 · 2", texts())
-        self.assertNotIn("没有匹配的应用。", texts())
+        self.assertNotIn("没有匹配的应用", texts())
         app.processEvents()
 
 
@@ -1185,7 +1185,7 @@ class GameList(unittest.TestCase):
         self.assertEqual(shared["notes"], "Turn graphics down")
         self.assertEqual(gamelist.summary(shared), "部分可用(于 Android 16)  ·  有配置")
         self.assertEqual(gamelist.summary(shared, "36"), "部分可用(于 Android 16)  ·  有配置")
-        self.assertEqual(gamelist.summary(shared, "35"), "部分可用(于 Android 16)，当前是 Android 15")
+        self.assertEqual(gamelist.summary(shared, "35"), "部分可用(于 Android 16) 当前是 Android 15")
         self.assertEqual(gamelist.summary(self.entry()), "可以运行")
         keymap.save(package, [])
         profiles.set_game(package, fps=0)
@@ -1210,7 +1210,7 @@ class GameList(unittest.TestCase):
         page.refresh(controller)
         texts = [label.text() for label in page.findChildren(QLabel)]
         self.assertIn("Example", texts)
-        self.assertIn("游戏列表：可以运行(于 Android 16)，当前是 Android 15", texts)
+        self.assertIn("游戏列表 可以运行(于 Android 16) 当前是 Android 15", texts)
         app.processEvents()
 
     def test_a_play_store_link_only_takes_a_package_name(self):
@@ -1250,7 +1250,7 @@ class GameList(unittest.TestCase):
         self.gamelist.refresh(opener=self.opener(text))
         window = self.offer_window()
         MainWindow.offer_game_setup(window, N(package="com.example.game"))
-        self.assertEqual(window.offers, ["游戏列表里有 Example 的帧率和键位，要使用吗？"])
+        self.assertEqual(window.offers, ["游戏列表里有 Example 的帧率和键位 要使用吗"])
         MainWindow.offer_game_setup(window, N(package="com.example.game"))
         self.assertEqual(len(window.offers), 1, "offered a second time")
         MainWindow.offer_game_setup(window, N(package="com.example.plain"))
@@ -1329,5 +1329,5 @@ def test_stream_state_reads_volume_and_mute_from_dumpsys():
 def test_volume_text_reads_like_the_toolbar_shows_it():
     from androidbox.ui.controller import volume_text
     assert volume_text({"muted": False, "level": 5, "max": 15}) == "音量 5/15"
-    assert volume_text({"muted": True, "level": 5, "max": 15}) == "音量 5/15，已静音"
+    assert volume_text({"muted": True, "level": 5, "max": 15}) == "音量 5/15 已静音"
     assert volume_text(None) == "音量未知"

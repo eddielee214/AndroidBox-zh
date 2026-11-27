@@ -36,7 +36,7 @@ def volume_text(state):
     if not state or state["level"] is None:
         return "音量未知"
     level = f"{state['level']}/{state['max']}" if state["max"] else str(state["level"])
-    return f"音量 {level}，已静音" if state["muted"] else f"音量 {level}"
+    return f"音量 {level} 已静音" if state["muted"] else f"音量 {level}"
 
 
 def plural(count, word):
@@ -164,7 +164,7 @@ class Controller(QObject):
             return
         self.measure(sample)
         if phase == "stuck":
-            self.notify.emit(f"{self.instance.name}：快速启动卡住了，正在完整重启", "text")
+            self.notify.emit(f"{self.instance.name} 快速启动卡住了 正在完整重启", "text")
             self.stop(then=lambda: self.start(fresh=True))
             return
         ready = phase == "on" and self.phase != "on"
@@ -218,7 +218,7 @@ class Controller(QObject):
             return
         self.relaunched = now
         package = self.instance.keep_running
-        self.notify.emit(f"{self.instance.name}：{package} 已停止，正在重新打开", "text")
+        self.notify.emit(f"{self.instance.name} {package} 已停止 正在重新打开", "text")
         background(lambda: self.emulator.launch(package))
 
     def attach(self, token):
@@ -367,14 +367,14 @@ class Controller(QObject):
         if apps:
             self.apps = None
         for name, reason in failed:
-            self.notify.emit(f"无法添加 {name}：{reason}", "bad")
+            self.notify.emit(f"无法添加 {name} {reason}", "bad")
         done = []
         if apps:
             done.append(f"已安装 {plural(apps, '个应用')}")
         if files:
             done.append(f"已复制 {plural(files, '个文件')}到 Download 文件夹")
         if done:
-            self.notify.emit("，".join(done), "good")
+            self.notify.emit(" ".join(done), "good")
 
     def key(self, name):
         if self.bridge:
@@ -430,7 +430,7 @@ class Controller(QObject):
             if ok:
                 self.video_timer.start(RECORDING_LIMIT * 1000)
                 if self.video_part == 1:
-                    self.notify.emit("正在录屏，再点一次录制按钮停止", "text")
+                    self.notify.emit("正在录屏 再点一次录制按钮停止", "text")
             else:
                 self.video = None
                 self.video_part = 0
@@ -505,7 +505,7 @@ class Controller(QObject):
         if self.bridge.recording is None:
             self.stop_macro()
             self.bridge.recording = []
-            self.notify.emit("正在录制宏。操作 Android，完成后再点一次宏按钮", "text")
+            self.notify.emit("正在录制宏 操作 Android 完成后再点一次宏按钮", "text")
         else:
             recording, self.bridge.recording = self.bridge.recording, None
             macro = macros.save(macros.next_name(), recording, (self.instance.width, self.instance.height))
@@ -523,7 +523,7 @@ class Controller(QObject):
             return
         display = macro.get("display")
         if display and list(display) != [self.instance.width, self.instance.height]:
-            self.notify.emit(f"{macro['name']} 是在 {display[0]}×{display[1]} 的显示尺寸上录制的，只能在显示尺寸相同的实例上播放", "bad")
+            self.notify.emit(f"{macro['name']} 是在 {display[0]}×{display[1]} 的显示尺寸上录制的 只能在显示尺寸相同的实例上播放", "bad")
             return
         self.stop_macro()
         self.playing = macro["name"]

@@ -42,12 +42,12 @@ def move(parent, progress):
     if target.is_relative_to(source):
         raise RuntimeError("请选一个不在当前 Androidbox 文件夹里的位置")
     if target.exists() and any(child.name not in KEPT_IN_DEFAULT for child in target.iterdir()):
-        raise RuntimeError(f"{target} 里已经有文件了，请选一个空文件夹")
+        raise RuntimeError(f"{target} 里已经有文件了 请选一个空文件夹")
     files = files_to_move(source)
     total = sum(path.stat().st_size for path in files) or 1
     free = shutil.disk_usage(target.parent if target.parent.exists() else Path(target.anchor)).free
     if free < total * 1.02:
-        raise RuntimeError(f"那个磁盘只有 {free / 1e9:.1f} GB 可用，而 Androidbox 需要 {total / 1e9:.1f} GB")
+        raise RuntimeError(f"那个磁盘只有 {free / 1e9:.1f} GB 可用 而 Androidbox 需要 {total / 1e9:.1f} GB")
     done = 0
     try:
         for path in files:

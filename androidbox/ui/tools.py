@@ -13,9 +13,9 @@ MORE = [
     ("安装应用…", "choose_apps", None, False), ("添加文件到 Download 文件夹…", "choose_files", None, False),
     ("把 Android 里的文件保存到电脑…", "pull_files", None, True), None,
     ("设置位置…", "choose_location", None, True), ("摇一摇", "shake", None, True), None,
-    ("节能模式：降低帧率和 CPU 占用", "toggle_eco", "eco", False),
+    ("节能模式 降低帧率和 CPU 占用", "toggle_eco", "eco", False),
     ("把输入同步到所有正在运行的实例", "toggle_sync", "sync", False),
-    ("静音这个实例：媒体和通知", "toggle_mute", "mute", True),
+    ("静音这个实例 媒体和通知", "toggle_mute", "mute", True),
     ("让 Androidbox 窗口置顶", "toggle_pin", "pin", False), None,
     ("搜索全部…    Ctrl+K", "open_palette", None, False),
 ]
@@ -44,7 +44,7 @@ class ToolRail(QWidget):
              ("macro", "录制宏  (Ctrl+Shift+M)", host.toggle_macro, True)],
             [("camera", "截图  (Ctrl+Shift+S)", host.screenshot),
              ("record", "录屏  (Ctrl+Shift+R)", host.toggle_video, True)],
-            [("info", "检查器：存档、自动化、网络  (Ctrl+I)", host.toggle_inspector, True),
+            [("info", "检查器 存档 自动化 网络  (Ctrl+I)", host.toggle_inspector, True),
              ("more", "更多工具", self.show_more)],
         ]
         column = QWidget()

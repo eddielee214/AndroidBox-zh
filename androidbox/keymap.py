@@ -45,24 +45,24 @@ class Control:
 
     def describe(self):
         if self.kind == "joystick":
-            return f"摇杆：{'/'.join(self.keys)}、十字键和左摇杆"
+            return f"摇杆 {'/'.join(self.keys)} 十字键和左摇杆"
         if self.kind == "tilt":
-            return f"重力感应：{'/'.join(key for key in self.keys if key)} 倾斜设备，像转方向盘"
+            return f"重力感应 {'/'.join(key for key in self.keys if key)} 倾斜设备 像转方向盘"
         if self.kind == "aim":
-            return f"瞄准：{self.key} 锁定鼠标用来环视。右摇杆也可以"
+            return f"瞄准 {self.key} 锁定鼠标用来环视 右摇杆也可以"
         if self.kind == "look":
-            return f"环视：按住 {self.key} 移动鼠标环视"
+            return f"环视 按住 {self.key} 移动鼠标环视"
         if self.kind == "skill":
-            return f"技能：按住 {self.key}，用鼠标指方向，松开释放"
+            return f"技能 按住 {self.key} 用鼠标指方向 松开释放"
         if self.kind == "turbo":
-            return f"连点：按住 {self.key} 快速连点，位置为横向 {self.x:.0%}、纵向 {self.y:.0%}"
+            return f"连点 按住 {self.key} 快速连点 位置为横向 {self.x:.0%} 纵向 {self.y:.0%}"
         if self.kind == "swipe":
-            return f"滑动：{self.key} 沿箭头拖动"
+            return f"滑动 {self.key} 沿箭头拖动"
         if self.kind == "toggle":
-            return f"长按：{self.key} 按住横向 {self.x:.0%}、纵向 {self.y:.0%} 处，直到再按一次"
+            return f"长按 {self.key} 按住横向 {self.x:.0%} 纵向 {self.y:.0%} 处 直到再按一次"
         if self.kind == "macro":
-            return f"宏：{self.key} 播放{self.macro or '一个宏'}，再按一次停止"
-        return f"点击横向 {self.x:.0%}、纵向 {self.y:.0%} 处"
+            return f"宏 {self.key} 播放{self.macro or '一个宏'} 再按一次停止"
+        return f"点击横向 {self.x:.0%} 纵向 {self.y:.0%} 处"
 
 
 def tap(x, y, key):
@@ -75,13 +75,13 @@ def swipe(x, y, x2, y2, key):
 
 # Starting points that match how most games of a kind lay out their screen. Move them onto the game's buttons
 TEMPLATES = {
-    "射击": ("移动、鼠标瞄准、开火、开镜、跳跃、换弹、蹲下和冲刺", [
+    "射击": ("移动 鼠标瞄准 开火 开镜 跳跃 换弹 蹲下和冲刺", [
         {"kind": "joystick", "x": 0.14, "y": 0.68},
         {"kind": "aim", "x": 0.70, "y": 0.40, "key": "F1"},
         tap(0.88, 0.66, "Mouse Left"), tap(0.88, 0.45, "Mouse Right"), tap(0.80, 0.82, "Space"),
         tap(0.72, 0.60, "R"), tap(0.93, 0.84, "C"), tap(0.55, 0.62, "F"),
         {"kind": "toggle", "x": 0.14, "y": 0.44, "key": "Shift"}]),
-    "MOBA": ("移动、普攻、四个用鼠标瞄准的技能、两个召唤师技能和回城", [
+    "MOBA": ("移动 普攻 四个用鼠标瞄准的技能 两个召唤师技能和回城", [
         {"kind": "joystick", "x": 0.13, "y": 0.70},
         {"kind": "turbo", "x": 0.90, "y": 0.80, "key": "Space"},
         {"kind": "skill", "x": 0.78, "y": 0.86, "key": "Q", "size": 0.10},
@@ -89,10 +89,10 @@ TEMPLATES = {
         {"kind": "skill", "x": 0.90, "y": 0.60, "key": "E", "size": 0.10},
         {"kind": "skill", "x": 0.70, "y": 0.76, "key": "R", "size": 0.10},
         tap(0.62, 0.88, "D"), tap(0.66, 0.82, "F"), tap(0.56, 0.90, "B")]),
-    "赛车(重力感应)": ("用 A 和 D 倾斜设备转向，外加油门、刹车和氮气", [
+    "赛车(重力感应)": ("用 A 和 D 倾斜设备转向 外加油门 刹车和氮气", [
         {"kind": "tilt", "x": 0.14, "y": 0.50, "keys": ["", "A", "", "D"], "size": 0.08},
         tap(0.88, 0.72, "W"), tap(0.80, 0.84, "S"), tap(0.92, 0.50, "Space"), tap(0.08, 0.82, "Shift")]),
-    "动作平台": ("移动、跳跃和两种攻击", [
+    "动作平台": ("移动 跳跃和两种攻击", [
         {"kind": "joystick", "x": 0.14, "y": 0.68},
         tap(0.88, 0.78, "Space"), tap(0.78, 0.84, "J"), tap(0.90, 0.62, "K"), tap(0.80, 0.60, "L")]),
     "无尽跑酷": ("用方向键上下左右滑动", [
