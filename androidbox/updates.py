@@ -13,7 +13,7 @@ DOWNLOADS = f"https://github.com/{UPDATES_REPOSITORY}/releases/download/"
 INSTALLER = re.compile(r"^Androidbox-Setup-\d+(\.\d+)*\.exe$")
 NOTES_LIMIT = 600
 # The first paragraph of every release page tells people on an old copy how to download; the app already does that
-PAGE_INSTRUCTIONS = "点“下载”"
+PAGE_INSTRUCTIONS = "点「下载」"
 CHUNK = 1 << 18
 
 

@@ -47,7 +47,7 @@ class Updates(unittest.TestCase):
 
 class ReleaseNotes(unittest.TestCase):
     def test_page_instructions_are_left_out_of_the_app(self):
-        body = "点“下载”，然后打开安装程序。设置会保留。\n\n- One\n- Two"
+        body = "点「下载」，然后打开安装程序。设置会保留。\n\n- One\n- Two"
         self.assertEqual(updates.tidy_notes(body), "- One\n- Two")
 
     def test_notes_without_instructions_are_kept(self):

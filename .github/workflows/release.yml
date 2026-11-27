@@ -93,7 +93,7 @@ jobs:
           $range = if ($previous) { "$previous..HEAD" } else { "HEAD" }
           $changes = (git log $range --no-merges --invert-grep --grep="^Bump version" --format="- %s" | Out-String).Trim()
           # The app shows only the first 600 characters, and copies still running as DroidCore need this most
-          $notes = "点“下载”，然后从页面打开安装程序。你的实例和设置都会保留。`n`n$changes"
+          $notes = "点「下载」，然后从页面打开安装程序。你的实例和设置都会保留。`n`n$changes"
           Set-Content -Path notes.md -Value $notes -Encoding utf8
           $installer = "dist/Androidbox-Setup-$version.exe"
           gh release view "zh-v$version" --json tagName *> $null
