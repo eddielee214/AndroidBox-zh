@@ -71,7 +71,7 @@ class PopoutWindow(QWidget, ScreenActions):
         self.screen.tools.hide()
         self.screen.set_edge_to_edge(True)
         self.showFullScreen()
-        self.toast("Press F11 to leave full screen")
+        self.toast("按 F11 退出全屏")
 
     def refresh(self):
         self.setWindowTitle(f"{self.controller.instance.name} · Androidbox")

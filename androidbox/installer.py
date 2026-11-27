@@ -47,7 +47,7 @@ HOST_ARCH = "aarch64" if platform.machine().lower() in ("aarch64", "arm64") else
 TAG_LABELS = {"google_apis_playstore": "Google Play", "google_apis": "Google APIs"}
 # Android 15 stays known so existing instances keep running, but new instances get 16, 11 or the legacy image
 ANDROID_VERSIONS = {"36": "Android 16", "35": "Android 15", "30": "Android 11",
-                    LEGACY_API: "Android 4.1 (OUYA / GameStick, experimental)"}
+                    LEGACY_API: "Android 4.1(OUYA / GameStick，实验性)"}
 DEFAULT_API = "36"
 IMAGE_NAME = ANDROID_VERSIONS[DEFAULT_API]
 
@@ -123,12 +123,12 @@ def resolve(api=DEFAULT_API, tools=True):
     packages = []
     if tools:
         packages += [newest(repository, "platform-tools", REPOSITORY, "adb", REQUIRED[0]),
-                     newest(repository, "emulator", REPOSITORY, "the emulator", REQUIRED[1])]
+                     newest(repository, "emulator", REPOSITORY, "模拟器", REQUIRED[1])]
     packages.append(newest(images, f"system-images;android-{api};{image_tag(api)};{image_abi(api)}",
                            image_repo, ANDROID_VERSIONS[api], image_dir(api)))
     if needs_legacy_emulator(api):
-        current = newest(repository, "emulator", REPOSITORY, "the emulator", REQUIRED[1])
-        packages.insert(0, Package(label="the emulator for Android 4.1", url=LEGACY_EMULATOR_URL,
+        current = newest(repository, "emulator", REPOSITORY, "模拟器", REQUIRED[1])
+        packages.insert(0, Package(label="Android 4.1 版模拟器", url=LEGACY_EMULATOR_URL,
                                    size=LEGACY_EMULATOR_SIZE, sha1=LEGACY_EMULATOR_SHA1, license=current.license,
                                    folder=LEGACY_EMULATOR))
     texts = {**licenses(images), **licenses(repository)}
@@ -219,7 +219,7 @@ def newest(root, sdk_path, base_url, label, folder):
                     folder=folder,
                 )
     if best is None:
-        raise RuntimeError(f"Google's repository has no {HOST_OS.capitalize()} build of {sdk_path}")
+        raise RuntimeError(f"Google 的仓库里没有 {sdk_path} 的 {HOST_OS.capitalize()} 版本")
     return best[1]
 
 
@@ -242,7 +242,7 @@ def fetch(address, partial, have, package, progress):
     if have < package.size:
         # A connection that closes early just reads as the end of the file. Said out loud, what arrived is
         # kept and carried on from, where the checksum would fail and throw all of it away
-        raise OSError(f"The connection dropped while downloading {package.label}")
+        raise OSError(f"下载 {package.label} 时连接断开了")
     return have
 
 
@@ -273,7 +273,7 @@ def download(package, progress):
             digest.update(chunk)
     if digest.hexdigest() != package.sha1:
         partial.unlink()
-        raise RuntimeError(f"The download of {package.label} was damaged. Try again.")
+        raise RuntimeError(f"{package.label} 下载后已损坏，请重试。")
     partial.rename(final)
     return final
 

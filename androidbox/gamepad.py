@@ -43,7 +43,7 @@ class SdlPads:
         self.sdl = sdl2
         sdl2.SDL_SetHint(sdl2.SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, b"1")
         if sdl2.SDL_Init(sdl2.SDL_INIT_GAMECONTROLLER) != 0:
-            raise OSError("SDL could not start its controller support")
+            raise OSError("SDL 无法启动手柄支持")
         self.pads = {}
         self.event = sdl2.SDL_Event()
         self.buttons = {

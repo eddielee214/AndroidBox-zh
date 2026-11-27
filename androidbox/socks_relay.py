@@ -13,9 +13,9 @@ from urllib.parse import urlsplit
 
 CONNECT_TIMEOUT = 20
 HEAD_LIMIT = 1 << 16
-SOCKS_REPLIES = {1: "general failure", 2: "not allowed by the proxy's rules", 3: "network unreachable",
-                 4: "host unreachable", 5: "connection refused", 6: "timed out", 7: "command not supported",
-                 8: "address type not supported"}
+SOCKS_REPLIES = {1: "一般性错误", 2: "代理规则不允许", 3: "网络不可达",
+                 4: "主机不可达", 5: "连接被拒绝", 6: "超时", 7: "不支持该命令",
+                 8: "不支持该地址类型"}
 
 
 class ProxyError(OSError):
@@ -27,7 +27,7 @@ def recv_exact(sock, count):
     while len(data) < count:
         chunk = sock.recv(count - len(data))
         if not chunk:
-            raise ProxyError("the proxy closed the connection")
+            raise ProxyError("代理关闭了连接")
         data += chunk
     return data
 
@@ -38,23 +38,22 @@ def socks5_handshake(sock, target_host, target_port, user="", password=""):
     sock.sendall(b"\x05" + bytes([len(methods)]) + methods)
     version, method = recv_exact(sock, 2)
     if version != 5:
-        raise ProxyError("that isn't a SOCKS5 proxy (it didn't answer like one)")
+        raise ProxyError("这不是 SOCKS5 代理(它的应答不像)")
     if method == 0xFF:
-        raise ProxyError("the proxy refused every login method")
+        raise ProxyError("代理拒绝了所有登录方式")
     if method == 2:
         name, secret = user.encode(), password.encode()
         if len(name) > 255 or len(secret) > 255:
-            raise ProxyError("the proxy login is too long")
+            raise ProxyError("代理的登录信息太长")
         sock.sendall(b"\x01" + bytes([len(name)]) + name + bytes([len(secret)]) + secret)
         if recv_exact(sock, 2)[1] != 0:
-            raise ProxyError("the proxy rejected the username or password")
+            raise ProxyError("代理拒绝了用户名或密码")
     elif method != 0:
-        raise ProxyError("the proxy wants a login method Androidbox doesn't support")
+        raise ProxyError("代理要求的登录方式 Androidbox 不支持")
     sock.sendall(b"\x05\x01\x00" + address(target_host) + struct.pack(">H", target_port))
     head = recv_exact(sock, 4)
     if head[1] != 0:
-        raise ProxyError(f"the proxy couldn't reach {target_host}:{target_port} ({SOCKS_REPLIES.get(head[1], 'error')}, "
-                         f"code {head[1]})")
+        raise ProxyError(f"代理无法连接到 {target_host}:{target_port}({SOCKS_REPLIES.get(head[1], '错误')}，代码 {head[1]})")
     skip = {1: 4, 4: 16}.get(head[3])
     if skip is None:
         skip = recv_exact(sock, 1)[0]
@@ -86,12 +85,12 @@ def http_connect(sock, target_host, target_port, user="", password=""):
     if status == "200":
         return
     if status == "407":
-        raise ProxyError("the proxy rejected the username or password")
+        raise ProxyError("代理拒绝了用户名或密码")
     if reply[:1] == "\x05":
-        raise ProxyError("that is a SOCKS5 proxy: enter it as socks5://user:pass@host:port")
+        raise ProxyError("这是 SOCKS5 代理：请填成 socks5://用户名:密码@主机:端口")
     if not reply:
-        raise ProxyError("the proxy closed the connection")
-    raise ProxyError(f"the proxy answered with an error ({status or 'not an HTTP reply'})")
+        raise ProxyError("代理关闭了连接")
+    raise ProxyError(f"代理返回了错误({status or '不是 HTTP 应答'})")
 
 
 def speaks_socks5(host, port, timeout=5):
@@ -118,11 +117,11 @@ class Step:
 def describe(error, host, port, timeout):
     """One plain sentence for why a connection to host:port failed"""
     if isinstance(error, socket.gaierror):
-        return f"{host} can't be looked up ({error.strerror or error})"
+        return f"无法解析 {host}({error.strerror or error})"
     if isinstance(error, TimeoutError):
-        return f"no answer from {host}:{port} after {timeout} seconds"
+        return f"{host}:{port} 在 {timeout} 秒内没有响应"
     if isinstance(error, ConnectionRefusedError):
-        return f"{host}:{port} refused the connection, so nothing is listening there"
+        return f"{host}:{port} 拒绝了连接，那里没有服务在监听"
     return str(error)
 
 
@@ -132,15 +131,15 @@ def reach(host, port, what, timeout=10):
     try:
         found = sorted({info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)})
     except OSError as problem:
-        return [Step("lookup", False, f"Look up {what}", describe(problem, host, port, timeout))], None
-    steps.append(Step("lookup", True, f"Look up {what}", ", ".join(found[:4]) or host))
+        return [Step("lookup", False, f"解析{what}", describe(problem, host, port, timeout))], None
+    steps.append(Step("lookup", True, f"解析{what}", ", ".join(found[:4]) or host))
     started = time.monotonic()
     try:
         sock = socket.create_connection((host, port), timeout=timeout)
     except OSError as problem:
-        steps.append(Step("connect", False, f"Connect to {what}", describe(problem, host, port, timeout)))
+        steps.append(Step("connect", False, f"连接{what}", describe(problem, host, port, timeout)))
         return steps, None
-    steps.append(Step("connect", True, f"Connect to {what}", f"{(time.monotonic() - started) * 1000:.0f} ms"))
+    steps.append(Step("connect", True, f"连接{what}", f"{(time.monotonic() - started) * 1000:.0f} ms"))
     return steps, sock
 
 
@@ -148,10 +147,10 @@ def probe(kind, host, port, user="", password="", target=("example.com", 443), t
     """The steps Android's traffic takes through a proxy, up to the first that fails: finding the proxy, reaching
     it, and asking it to open a connection to a well-known HTTPS host. A wrong login, a dead address and a wrong
     kind of proxy each fail at a different step"""
-    steps, sock = reach(host, port, "the proxy", timeout)
+    steps, sock = reach(host, port, "代理", timeout)
     if not sock:
         return steps
-    name = f"Ask the proxy for {target[0]}:{target[1]}"
+    name = f"请求代理连接 {target[0]}:{target[1]}"
     with sock:
         sock.settimeout(timeout)
         try:
@@ -160,11 +159,11 @@ def probe(kind, host, port, user="", password="", target=("example.com", 443), t
             else:
                 http_connect(sock, *target, user, password)
         except OSError as problem:
-            key = "target" if "couldn't reach" in str(problem) else "proxy"
+            key = "target" if "代理无法连接到" in str(problem) else "proxy"
             detail = describe(problem, host, port, timeout) if isinstance(problem, TimeoutError) else str(problem)
             steps.append(Step(key, False, name, detail))
         else:
-            steps.append(Step("target", True, name, "connected"))
+            steps.append(Step("target", True, name, "已连接"))
     return steps
 
 
@@ -173,9 +172,9 @@ def check(kind, host, port, user="", password="", timeout=10):
     steps = probe(kind, host, port, user, password, timeout=timeout)
     failed = next((step for step in steps if not step.ok), None)
     if not failed:
-        return True, f"The proxy works ({'SOCKS5' if kind == 'socks' else 'HTTP'})"
+        return True, f"代理可用({'SOCKS5' if kind == 'socks' else 'HTTP'})"
     if failed.key in ("lookup", "connect"):
-        return False, f"Couldn't use the proxy: {failed.detail}"
+        return False, f"无法使用代理：{failed.detail}"
     return False, failed.detail[:1].upper() + failed.detail[1:]
 
 

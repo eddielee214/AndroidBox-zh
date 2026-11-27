@@ -16,7 +16,7 @@ URL = f"https://raw.githubusercontent.com/{REPOSITORY}/main/{FOLDER}/{INDEX}"
 CONTRIBUTE = f"https://github.com/{REPOSITORY}/tree/main/{FOLDER}#readme"
 CACHE = paths.DATA / "gamelist.json"
 FRESH_FOR = 24 * 60 * 60
-WORKS = {"yes": "Works", "partly": "Partly works", "no": "Doesn't work"}
+WORKS = {"yes": "可以运行", "partly": "部分可用", "no": "无法运行"}
 FRAME_RATES = (30, 60, 90, 120, 144, 240)
 NAME_LIMIT = 60
 NOTES_LIMIT = 300
@@ -164,11 +164,11 @@ def summary(found, api=None):
     text = WORKS[found["works"]]
     wanted = found.get("android")
     if wanted:
-        text += f" on {android_name(wanted)}"
+        text += f"(于 {android_name(wanted)})"
     if wanted and api and wanted != api:
-        return f"{text}, this is {android_name(api)}"
+        return f"{text}，当前是 {android_name(api)}"
     if found.get("fps") or found.get("controls"):
-        text += "  ·  has a setup"
+        text += "  ·  有配置"
     return text
 
 
@@ -177,10 +177,10 @@ def apply(found):
     changed = []
     if found.get("fps"):
         profiles.set_game(found["package"], fps=found["fps"])
-        changed.append("frame rate")
+        changed.append("帧率")
     if found.get("controls"):
         keymap.save(found["package"], keymap.parse(found["controls"]))
-        changed.append("controls")
+        changed.append("键位")
     return changed
 
 

@@ -138,9 +138,9 @@ def unique(name):
 def valid(name, ignoring=None):
     name = clean(name)
     if not name:
-        raise ValueError("Give the profile a name")
+        raise ValueError("请给档案起个名字")
     if taken(name) and name.lower() != (ignoring or "").lower():
-        raise ValueError(f"A profile called {name} already exists")
+        raise ValueError(f"已经有一个叫 {name} 的档案了")
     return name
 
 
@@ -169,7 +169,7 @@ def rename(old, new):
 
 def delete(name):
     if len(names()) < 2:
-        raise ValueError("Keep at least one profile")
+        raise ValueError("至少要保留一个档案")
     was_active = active() == name
     shutil.rmtree(folder(name))
     if was_active:
@@ -217,7 +217,7 @@ def presets(name=None):
 def save_preset(name, instance):
     name = name.strip()[:NAME_LIMIT].strip()
     if not name:
-        raise ValueError("Give the preset a name")
+        raise ValueError("请给预设起个名字")
     values = {"name": name, **{key: getattr(instance, key) for key in PRESET_FIELDS}}
     kept = [preset for preset in presets() if preset["name"].lower() != name.lower()]
     write_json(folder() / "presets.json", [*kept, values])
@@ -241,13 +241,13 @@ def import_profile(file):
     try:
         archive = zipfile.ZipFile(file)
     except (zipfile.BadZipFile, OSError):
-        raise ValueError("This file isn't an Androidbox profile") from None
+        raise ValueError("这个文件不是 Androidbox 档案") from None
     with archive:
         try:
             header = json.loads(archive.read("profile.json"))
             name = unique(str(header.get("name", "")) or Path(file).stem)
         except (KeyError, ValueError, AttributeError):
-            raise ValueError("This file isn't an Androidbox profile") from None
+            raise ValueError("这个文件不是 Androidbox 档案") from None
         target = folder(name)
         target.mkdir(parents=True)
         base = target.resolve()
@@ -257,7 +257,7 @@ def import_profile(file):
                     continue
                 destination = (base / member.filename[len("profile/"):]).resolve()
                 if not destination.is_relative_to(base):
-                    raise ValueError("This profile contains unsafe file paths")
+                    raise ValueError("这个档案包含不安全的文件路径")
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(archive.read(member))
         except Exception:

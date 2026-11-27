@@ -11,12 +11,12 @@ class Palette(Modal):
     command is (title, what kind of thing it is, what to do)."""
 
     def __init__(self, parent, commands, secret=None, on_secret=None):
-        super().__init__(parent, "Search everything", width=580)
+        super().__init__(parent, "搜索全部", width=580)
         self.commands = commands
         self.secret = secret
         self.on_secret = on_secret
         self.field = QLineEdit()
-        self.field.setPlaceholderText("Try: screenshot, proxy, start, saved state")
+        self.field.setPlaceholderText("试试：截图、代理、启动、存档")
         self.field.textChanged.connect(self.narrow)
         self.field.installEventFilter(self)
         self.results = QListWidget()
@@ -43,7 +43,7 @@ class Palette(Modal):
         self.results.clear()
         key = self.secret(text) if self.secret else None
         if key:
-            item = QListWidgetItem(f"{text.strip()}    ·    Easter egg")
+            item = QListWidgetItem(f"{text.strip()}    ·    彩蛋")
             item.setData(Qt.ItemDataRole.UserRole, lambda key=key: self.on_secret(key))
             self.results.addItem(item)
         for _, _, title, kind, action in sorted(ranked, key=lambda found: found[:2])[:RESULT_LIMIT]:

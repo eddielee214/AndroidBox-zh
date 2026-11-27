@@ -13,25 +13,25 @@ KONAMI = [Qt.Key.Key_Up, Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Down, Qt.Key
 
 LOGO_CLICKS = 7
 LOGO_QUIPS = [
-    "Androidbox: now with 100% more green robot.",
-    "You found the logo. It does nothing. It's very proud of that.",
-    "Fun fact: this is a phone pretending to be a window pretending to be a phone.",
-    "Seven clicks. Your mouse is fine. Your commitment is noted.",
-    "No ads were harmed in the making of this app.",
+    "Androidbox：绿色机器人含量提升 100%。",
+    "你发现了这个 Logo。它什么也不干，并为此深感自豪。",
+    "冷知识：这是一台假装成窗口的手机，而这个窗口又在假装成手机。",
+    "点了七下。你的鼠标没坏，你的执着我们记下了。",
+    "本应用制作过程中，没有任何广告受到伤害。",
 ]
 
 # Typed into the Ctrl+K search: phrase, then what it says. A few of them do something as well, below
 SECRETS = {
-    "xyzzy": "Nothing happens.",
-    "sudo": "Nice try. You're already root, in a way that matters to nobody.",
-    "42": "The answer. Now, what was the question?",
-    "hello there": "General Kenobi. Shall we start Android?",
-    "matrix": "There is no spoon, only an emulator.",
-    "beep": "Boop.",
+    "xyzzy": "什么也没发生。",
+    "sudo": "想得美。从某种谁都不在乎的意义上说，你已经是 root 了。",
+    "42": "答案就是它。那么，问题是什么来着？",
+    "hello there": "肯诺比将军。我们启动 Android 吧？",
+    "matrix": "没有勺子，只有模拟器。",
+    "beep": "啵。",
     "rickroll": "Never gonna give you up. Never gonna let your instance down.",
-    "do a barrel roll": "Hold on.",
-    "konami": "+30 lives. Cheat codes work here, never in your games.",
-    "confetti": "Congratulations on nothing in particular.",
+    "do a barrel roll": "抓稳了。",
+    "konami": "+30 条命。秘籍在这里管用，在你的游戏里可不行。",
+    "confetti": "恭喜你，虽然也没什么好恭喜的。",
 }
 CONFETTI = {"konami", "confetti"}
 

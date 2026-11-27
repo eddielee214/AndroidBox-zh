@@ -5,16 +5,16 @@ from .files import FileBrowser
 from .widgets import Modal, label, row
 
 PLACES = {
-    "New York": (40.7128, -74.0060),
-    "San Francisco": (37.7749, -122.4194),
-    "Toronto": (43.6532, -79.3832),
-    "London": (51.5074, -0.1278),
-    "Paris": (48.8566, 2.3522),
-    "Berlin": (52.5200, 13.4050),
-    "Tokyo": (35.6762, 139.6503),
-    "Seoul": (37.5665, 126.9780),
-    "Sydney": (-33.8688, 151.2093),
-    "São Paulo": (-23.5505, -46.6333),
+    "纽约": (40.7128, -74.0060),
+    "旧金山": (37.7749, -122.4194),
+    "多伦多": (43.6532, -79.3832),
+    "伦敦": (51.5074, -0.1278),
+    "巴黎": (48.8566, 2.3522),
+    "柏林": (52.5200, 13.4050),
+    "东京": (35.6762, 139.6503),
+    "首尔": (37.5665, 126.9780),
+    "悉尼": (-33.8688, 151.2093),
+    "圣保罗": (-23.5505, -46.6333),
 }
 
 
@@ -63,7 +63,7 @@ class ScreenActions:
     def shake(self):
         if self.live():
             self.live().shake()
-            self.toast("Shaking the device")
+            self.toast("正在摇一摇设备")
 
     def screenshot(self):
         if self.live():
@@ -81,7 +81,7 @@ class ScreenActions:
 
     def record_macro(self):
         if not self.live():
-            self.toast("Start Android first")
+            self.toast("请先启动 Android")
             return
         self.show_screen()
         if not self.live().recording_macro:
@@ -92,37 +92,37 @@ class ScreenActions:
         controller = self.active()
         if controller:
             controller.set_eco(not controller.instance.eco)
-            self.toast("Eco mode on: fewer frames, lower CPU use" if controller.instance.eco else "Eco mode off")
+            self.toast("节能模式已开启：更少的帧，更低的 CPU 占用" if controller.instance.eco else "节能模式已关闭")
         self.refresh_tools()
 
     def toggle_sync(self):
         self.set_pref("sync_input", not self.prefs["sync_input"])
-        self.toast("Input now goes to every running instance" if self.prefs["sync_input"] else "Input sync off")
+        self.toast("输入现在会同步到所有正在运行的实例" if self.prefs["sync_input"] else "同步输入已关闭")
 
     def toggle_mute(self):
         controller = self.active()
         if controller:
             controller.set_muted(not controller.instance.muted)
-            self.toast(f"{controller.instance.name} is muted" if controller.instance.muted else "Sound is back on")
+            self.toast(f"{controller.instance.name} 已静音" if controller.instance.muted else "声音已恢复")
         self.refresh_tools()
 
     def toggle_pin(self):
         self.set_pref("always_on_top", not self.prefs["always_on_top"])
-        self.toast("Androidbox stays on top" if self.prefs["always_on_top"] else "Androidbox no longer stays on top")
+        self.toast("Androidbox 已置顶" if self.prefs["always_on_top"] else "Androidbox 已取消置顶")
 
     def pull_files(self):
         controller = self.live()
         if controller:
             FileBrowser(self.dialog_parent(), controller, self.toast).open()
         else:
-            self.toast("Start Android first")
+            self.toast("请先启动 Android")
 
     def check_now(self):
         self.check_for_updates(manual=True)
 
     def toggle_game_controls(self):
         self.set_pref("game_controls", not self.prefs["game_controls"])
-        self.toast("Game controls on" if self.prefs["game_controls"] else "Game controls off")
+        self.toast("游戏键位已开启" if self.prefs["game_controls"] else "游戏键位已关闭")
 
     def edit_controls(self):
         self.show_screen()
@@ -134,13 +134,13 @@ class ScreenActions:
         self.refresh_tools()
 
     def choose_apps(self):
-        files, _ = QFileDialog.getOpenFileNames(self, "Install apps", "",
-                                                "Android apps (*.apk *.apks *.xapk *.apkm);;All files (*.*)")
+        files, _ = QFileDialog.getOpenFileNames(self, "安装应用", "",
+                                                "Android 应用 (*.apk *.apks *.xapk *.apkm);;所有文件 (*.*)")
         if files and self.active():
             self.active().open_files(files)
 
     def choose_files(self):
-        files, _ = QFileDialog.getOpenFileNames(self, "Add files to Android", "", "All files (*.*)")
+        files, _ = QFileDialog.getOpenFileNames(self, "添加文件到 Android", "", "所有文件 (*.*)")
         if files and self.active():
             self.active().open_files(files)
 
@@ -148,9 +148,9 @@ class ScreenActions:
         controller = self.live()
         if not controller:
             return
-        modal = Modal(self.dialog_parent(), "Set location", "Apps will see this as the device's GPS position.")
+        modal = Modal(self.dialog_parent(), "设置位置", "应用会把这里当作设备的 GPS 位置。")
         place = QComboBox()
-        place.addItem("Custom", None)
+        place.addItem("自定义", None)
         for name, spot in PLACES.items():
             place.addItem(name, spot)
         latitude = QLineEdit("40.7128")
@@ -166,18 +166,18 @@ class ScreenActions:
             try:
                 lat, lng = float(latitude.text()), float(longitude.text())
             except ValueError:
-                self.toast("Enter numbers like 40.7128 and -74.0060", "bad")
+                self.toast("请输入数字，比如 40.7128 和 -74.0060", "bad")
                 return False
             if not (-90 <= lat <= 90 and -180 <= lng <= 180):
-                self.toast("That spot is off the map", "bad")
+                self.toast("这个位置超出了地图范围", "bad")
                 return False
             controller.locate(lat, lng)
 
         place.currentIndexChanged.connect(pick_place)
-        modal.add(label("Place", "Section"))
+        modal.add(label("地点", "Section"))
         modal.add(place)
-        modal.add(label("Latitude and longitude", "Section"))
+        modal.add(label("纬度和经度", "Section"))
         modal.add(row(latitude, longitude))
         modal.cancel()
-        modal.action("Set location", apply)
+        modal.action("设置位置", apply)
         modal.open()

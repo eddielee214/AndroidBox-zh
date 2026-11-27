@@ -18,13 +18,22 @@ GRPC_BASE = 8554
 FRAME_RATES = (60, 90, 120, 144, 240)
 DISK_SIZES = (16, 32, 64, 128)
 # What the emulator's -gpu option takes. Hardware is the fast one, the others are there for GPUs that crash it
-GPU_MODES = {"host": "Graphics card", "auto": "Automatic", "swangle": "Software (slow)"}
+GPU_MODES = {"host": "显卡", "auto": "自动", "swangle": "软件(慢)"}
 DEFAULT_GPU = "host"
 BACKUP_SKIPS = {"snapshots", "hardware-qemu.ini.lock", "multiinstance.lock", "hardware-qemu.ini",
                 "emu-launch-params.txt"}
 CHUNK = 1 << 22
 # The emulator's .ini files take the path separator of the system they were written on
 SEP = os.sep
+
+# Shown instead of the preset names, which stay in English because instances store them
+RESOLUTION_NAMES = {"Phone": "手机", "Phone (light)": "手机(低配)", "Phone (tall)": "手机(长屏)", "Tablet": "平板",
+                    "Tablet (light)": "平板(低配)", "Tablet (QHD)": "平板(2K)", "Custom": "自定义"}
+
+
+def display_name(preset):
+    return RESOLUTION_NAMES.get(preset, preset)
+
 
 RESOLUTIONS = {
     "Phone": (1080, 1920, 420),
@@ -114,9 +123,9 @@ def test_proxy(text):
     from . import socks_relay
     proxy = effective_proxy(text)
     if not text.strip():
-        return False, "Type a proxy first"
+        return False, "请先填写代理"
     if not proxy:
-        return False, "That doesn't look like a proxy. Try host:port or socks5://user:pass@host:port"
+        return False, "这看起来不像代理地址。试试 主机:端口 或 socks5://用户名:密码@主机:端口"
     return socks_relay.check(*proxy)
 
 
@@ -127,13 +136,9 @@ def hardware_warnings(instance, everyone, host_megabytes, free_gb, reserved=4096
     others = [other for other in everyone if other.id != instance.id]
     total = instance.ram + sum(other.ram for other in others)
     if others and total > host_megabytes - reserved:
-        notes.append(f"All your instances together are set to {total / 1024:.0f} GB of memory and this PC has "
-                     f"{host_megabytes / 1024:.0f} GB. Running them at the same time can slow Windows down or "
-                     "make Android close. Lower some of them, or run fewer at once.")
+        notes.append(f"所有实例合计设置了 {total / 1024:.0f} GB 内存，而这台电脑只有 {host_megabytes / 1024:.0f} GB。同时运行它们可能让系统变慢，或者导致 Android 被关闭。请调低其中一些，或者少开几个。")
     if free_gb < 10:
-        notes.append(f"Only {free_gb:.0f} GB is free on the drive that holds this instance. Android needs room "
-                     "to grow, and it stops when the drive fills up. Free some space, or move the instance to "
-                     "another drive.")
+        notes.append(f"这个实例所在的磁盘只剩 {free_gb:.0f} GB 可用空间。Android 需要空间增长，磁盘满了就会停止运行。请清理一些空间，或者把实例移到别的磁盘。")
     return notes
 
 
@@ -146,18 +151,18 @@ def proxy_label(text):
         if "@" in text:
             return re.sub(r"^((?:[A-Za-z][A-Za-z0-9+.-]*://)?).*@", r"\1***@", text)
         if text.count(":") >= 3:
-            return "(not a proxy address; hidden because it may hold a login)"
+            return "(不是代理地址；可能包含登录信息，已隐藏)"
         return text
     kind, host, port, user, _ = proxy
     return f"{'socks5' if kind == 'socks' else 'http'}://{'***@' if user else ''}{host}:{port}"
 
 
 NETWORK_PROFILES = {
-    "": ("Your connection", "full", "none"),
+    "": ("你的网络", "full", "none"),
     "lte": ("4G", "lte", "none"),
     "umts": ("3G", "umts", "umts"),
-    "edge": ("Slow (EDGE)", "edge", "edge"),
-    "gprs": ("Very slow (GPRS)", "gprs", "gprs"),
+    "edge": ("慢(EDGE)", "edge", "edge"),
+    "gprs": ("很慢(GPRS)", "gprs", "gprs"),
 }
 SIZE_LIMITS = {"width": (320, 3840), "height": (320, 3840), "density": (120, 640)}
 LEGACY_SDCARD = "1024M"
@@ -335,7 +340,7 @@ def free_slot(instances):
     used = {instance.slot for instance in instances}
     slot = next((slot for slot in range(len(CONSOLE_PORTS)) if slot not in used), None)
     if slot is None:
-        raise RuntimeError(f"Androidbox supports up to {len(CONSOLE_PORTS)} instances")
+        raise RuntimeError(f"Androidbox 最多支持 {len(CONSOLE_PORTS)} 个实例")
     return slot
 
 
@@ -410,7 +415,7 @@ def restore(file, slot, progress):
         try:
             saved = json.loads(archive.read("instance.json"))
         except KeyError:
-            raise RuntimeError("This file isn't an Androidbox backup") from None
+            raise RuntimeError("这个文件不是 Androidbox 备份") from None
         # The backup's original storage location may not exist on this PC, so restore to the default
         # folder; the instance can be moved to a custom one again afterwards
         instance = from_dict(saved, id=new_id(), slot=slot, storage_path="")
@@ -423,7 +428,7 @@ def restore(file, slot, progress):
             for member in members:
                 target = (root / member.filename[4:]).resolve()
                 if not target.is_relative_to(root):
-                    raise RuntimeError("This backup contains unsafe file paths")
+                    raise RuntimeError("这个备份包含不安全的文件路径")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(member) as source, open(target, "wb") as output:
                     while chunk := source.read(CHUNK):

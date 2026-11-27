@@ -251,7 +251,7 @@ class TabButton(SidebarButton):
 
 
 POWER_ZONE = QRectF(-44, 22, 30, 28)
-STATE_WORDS = {"on": "Running", "booting": "Starting", "stopping": "Stopping", "crashed": "Stopped"}
+STATE_WORDS = {"on": "运行中", "booting": "启动中", "stopping": "关机中", "crashed": "已停止"}
 
 
 class InstanceButton(SidebarButton):
@@ -350,7 +350,7 @@ class InstanceButton(SidebarButton):
         painter.drawEllipse(QRectF(left, 42, 7, 7))
         painter.setPen(QColor(COLORS["muted"] if self.state == "on" else COLORS["faint"]))
         painter.setFont(text_font(12))
-        words = STATE_WORDS.get(self.state, "Off")
+        words = STATE_WORDS.get(self.state, "已关闭")
         line = f"{words}  ·  {self.stats}" if self.stats and self.state == "on" else words
         painter.drawText(QRectF(left + 14, 36, self.width() - left - 22, 20), Qt.AlignmentFlag.AlignVCenter,
                          painter.fontMetrics().elidedText(line, Qt.TextElideMode.ElideRight,
@@ -538,7 +538,7 @@ class Offer(QFrame):
         self.text = label("")
         self.text.setStyleSheet("background: transparent;")
         self.yes = button("", self.accept)
-        self.no = button("Not now", self.dismiss, kind="secondary")
+        self.no = button("以后再说", self.dismiss, kind="secondary")
         for widget in (self.text, self.yes, self.no):
             widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             layout.addWidget(widget)
@@ -629,7 +629,7 @@ class Modal(QWidget):
         self.footer.addWidget(widget)
         return widget
 
-    def cancel(self, text="Cancel"):
+    def cancel(self, text="取消"):
         return self.action(text, kind="secondary")
 
     def open(self):

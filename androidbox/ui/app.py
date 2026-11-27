@@ -70,12 +70,10 @@ def files_missing():
     box = QMessageBox()
     box.setWindowTitle(TITLE)
     box.setIcon(QMessageBox.Icon.Warning)
-    box.setText("Androidbox's files aren't there")
-    box.setInformativeText(f"Androidbox keeps its files in {paths.HOME}, and that folder isn't available. If it's on a "
-                           "drive that's unplugged, connect it and open Androidbox again. Or start fresh in the "
-                           "default folder.")
-    fresh = box.addButton("Use the default folder", QMessageBox.ButtonRole.AcceptRole)
-    box.addButton("Quit", QMessageBox.ButtonRole.RejectRole)
+    box.setText("找不到 Androidbox 的文件")
+    box.setInformativeText(f"Androidbox 把文件存放在 {paths.HOME}，但这个文件夹现在不可用。如果它在已拔出的硬盘上，请插上后重新打开 Androidbox。也可以在默认文件夹里从头开始。")
+    fresh = box.addButton("使用默认文件夹", QMessageBox.ButtonRole.AcceptRole)
+    box.addButton("退出", QMessageBox.ButtonRole.RejectRole)
     box.exec()
     if box.clickedButton() is fresh:
         paths.LOCATION.unlink(missing_ok=True)

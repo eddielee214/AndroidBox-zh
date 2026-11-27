@@ -7,9 +7,9 @@ from .tasks import background
 from .widgets import Modal, label, row
 
 ROOT = "/sdcard"
-PLACES = [("Internal storage", ROOT), ("Pictures", f"{ROOT}/Pictures"), ("Screenshots", f"{ROOT}/Pictures/Screenshots"),
-          ("Camera photos", f"{ROOT}/DCIM"), ("Downloads", f"{ROOT}/Download"), ("Movies", f"{ROOT}/Movies"),
-          ("Documents", f"{ROOT}/Documents")]
+PLACES = [("内部存储", ROOT), ("图片", f"{ROOT}/Pictures"), ("截图", f"{ROOT}/Pictures/Screenshots"),
+          ("相机照片", f"{ROOT}/DCIM"), ("下载", f"{ROOT}/Download"), ("影片", f"{ROOT}/Movies"),
+          ("文档", f"{ROOT}/Documents")]
 UP = ".."
 
 
@@ -17,8 +17,8 @@ class FileBrowser(Modal):
     """Looks through Android's shared storage and copies what you pick to a folder on the PC"""
 
     def __init__(self, parent, controller, notify):
-        super().__init__(parent, "Save files from Android",
-                         "Browse Android's storage, then copy files or whole folders to your PC.", width=580)
+        super().__init__(parent, "从 Android 导出文件",
+                         "浏览 Android 的存储，把文件或整个文件夹复制到电脑。", width=580)
         self.controller = controller
         self.notify = notify
         self.path = ROOT
@@ -35,10 +35,9 @@ class FileBrowser(Modal):
         self.add(row(places, None))
         self.add(self.where)
         self.add(self.names)
-        self.add(label("Double-click a folder to open it. Select several files with Ctrl or Shift. With nothing "
-                       "selected, Save copies the whole folder you're in.", "Small", wrap=True))
-        self.cancel("Close")
-        self.action("Save to PC…", self.save)
+        self.add(label("双击文件夹打开。按住 Ctrl 或 Shift 可多选文件。什么都不选时，“保存”会复制当前所在的整个文件夹。", "Small", wrap=True))
+        self.cancel("关闭")
+        self.action("保存到电脑…", self.save)
         self.go(ROOT)
 
     def go(self, folder):
@@ -46,17 +45,17 @@ class FileBrowser(Modal):
 
     def show_folder(self, folder, names):
         if names is None:
-            self.notify("Couldn't open that folder", "bad")
+            self.notify("无法打开这个文件夹", "bad")
             return
         self.path = folder
         self.where.setText(folder)
         self.names.clear()
         if folder.rstrip("/"):
-            self.add_item("⬑  Up one folder", UP)
+            self.add_item("⬑  上一级", UP)
         for name in names:
             self.add_item(("▸  " if name.endswith("/") else "     ") + name.rstrip("/"), name)
         if not names:
-            self.add_item("This folder is empty", None)
+            self.add_item("这个文件夹是空的", None)
 
     def add_item(self, text, name):
         item = QListWidgetItem(text)
@@ -77,7 +76,7 @@ class FileBrowser(Modal):
         chosen = [self.remote(item.data(256)) for item in self.names.selectedItems()
                   if item.data(256) not in (UP, None)]
         sources = chosen or [self.path]
-        destination = QFileDialog.getExistingDirectory(self, "Save to", str(Path.home() / "Downloads"))
+        destination = QFileDialog.getExistingDirectory(self, "保存到", str(Path.home() / "Downloads"))
         if not destination:
             return False
         emulator = self.controller.emulator
@@ -88,10 +87,10 @@ class FileBrowser(Modal):
         def finished(results):
             failed = [reason for ok, reason in results if not ok]
             if failed:
-                self.notify(f"Couldn't copy everything: {failed[0]}", "bad")
+                self.notify(f"没能全部复制：{failed[0]}", "bad")
             else:
-                self.notify(f"Saved {len(sources)} {'item' if len(sources) == 1 else 'items'} to {destination}", "good")
+                self.notify(f"已把 {len(sources)} 项保存到 {destination}", "good")
 
-        self.notify(f"Copying to {destination}…", "text")
+        self.notify(f"正在复制到 {destination}…", "text")
         background(work, finished)
         return False

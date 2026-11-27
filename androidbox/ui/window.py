@@ -30,14 +30,14 @@ from .widgets import (STATE_WORDS, STATUS_COLORS, InstanceButton, Modal, NavButt
                       Offer, ToolButton, button, column, confirm, divider, glyph_css, label, retheme, row, style_title_bar)
 
 PAGES = {
-    "screen": ("screen", "Screen"),
-    "controls": ("game", "Game controls"),
-    "macros": ("macro", "Macros"),
-    "library": ("library", "Apps"),
-    "settings": ("settings", "Settings"),
-    "instances": ("apps", "All instances"),
-    "profile": ("person", "Profile"),
-    "gamelist": ("game", "Game list"),
+    "screen": ("screen", "画面"),
+    "controls": ("game", "游戏键位"),
+    "macros": ("macro", "宏"),
+    "library": ("library", "应用"),
+    "settings": ("settings", "设置"),
+    "instances": ("apps", "全部实例"),
+    "profile": ("person", "档案"),
+    "gamelist": ("game", "游戏列表"),
 }
 
 GLOBAL_PAGES = ("instances", "profile", "gamelist")
@@ -45,10 +45,10 @@ GLOBAL_PAGES = ("instances", "profile", "gamelist")
 HEADER_DETAIL_WIDTHS = (120, 240)
 
 UPDATE_CHECK_HOURS = 6
-STATES = {"on": "Running", "booting": "Starting…", "stopping": "Shutting down…", "crashed": "Stopped unexpectedly"}
-BACKUP_FILTER = "Androidbox backup (*.androidbox)"
-LAYOUT_FILTER = "Game controls (*.json)"
-PROFILE_FILTER = f"Androidbox profile (*{profiles.EXTENSION})"
+STATES = {"on": "运行中", "booting": "正在启动…", "stopping": "正在关机…", "crashed": "意外停止"}
+BACKUP_FILTER = "Androidbox 备份 (*.androidbox)"
+LAYOUT_FILTER = "游戏键位 (*.json)"
+PROFILE_FILTER = f"Androidbox 档案 (*{profiles.EXTENSION})"
 
 
 def documents():
@@ -197,9 +197,9 @@ class MainWindow(QMainWindow, ScreenActions):
         brand.mousePressEvent = lambda event: self.logo_clicked()
         layout.addWidget(brand)
 
-        add = ToolButton(ICONS["add"], "Create an instance", self.new_instance)
+        add = ToolButton(ICONS["add"], "新建实例", self.new_instance)
         add.setFixedSize(28, 28)
-        layout.addWidget(row(label("Instances", "Section"), None, add, margins=(4, 4, 0, 2)))
+        layout.addWidget(row(label("实例", "Section"), None, add, margins=(4, 4, 0, 2)))
         self.instance_list = QVBoxLayout()
         self.instance_list.setContentsMargins(0, 0, 0, 0)
         self.instance_list.setSpacing(6)
@@ -210,19 +210,19 @@ class MainWindow(QMainWindow, ScreenActions):
         self.instance_scroll.setWidgetResizable(True)
         self.instance_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         layout.addWidget(self.instance_scroll)
-        self.overview = NavButton(ICONS["apps"], "All instances")
+        self.overview = NavButton(ICONS["apps"], "全部实例")
         self.overview.clicked.connect(lambda: self.select(None))
         layout.addWidget(self.overview)
-        self.game_list_nav = NavButton(ICONS["game"], "Game list")
+        self.game_list_nav = NavButton(ICONS["game"], "游戏列表")
         self.game_list_nav.clicked.connect(lambda: self.show_page("gamelist"))
         self.game_list_nav.setVisible(self.prefs["game_list"])
         layout.addWidget(self.game_list_nav)
         layout.addStretch(1)
 
-        layout.addWidget(button("Search everything  ·  Ctrl+K", self.open_palette, kind="secondary"))
+        layout.addWidget(button("搜索全部  ·  Ctrl+K", self.open_palette, kind="secondary"))
         self.status = label("", "Small")
         self.status.setContentsMargins(4, 6, 0, 4)
-        self.power = button("Start Android", self.toggle_power)
+        self.power = button("启动 Android", self.toggle_power)
         self.power_area = column(self.status, self.power, spacing=0)
         layout.addWidget(self.power_area)
         return self.sidebar
@@ -258,7 +258,7 @@ class MainWindow(QMainWindow, ScreenActions):
         self.header_stats.hide()
         layout.addWidget(self.header_stats, 0, Qt.AlignmentFlag.AlignVCenter)
         self.profile_chip = ProfileButton()
-        self.profile_chip.setToolTip("Your profile: game controls, macros, presets and preferences")
+        self.profile_chip.setToolTip("你的档案：游戏键位、宏、预设和偏好设置")
         self.profile_chip.clicked.connect(self.open_profile_menu)
         self.show_profile_name()
         layout.addWidget(self.profile_chip)
@@ -279,7 +279,7 @@ class MainWindow(QMainWindow, ScreenActions):
     def report(self, details):
         paths.DATA.mkdir(parents=True, exist_ok=True)
         paths.CRASH_LOG.write_text(details)
-        modal = Modal(self.dialog_parent(), "Something went wrong", details.strip().splitlines()[-1])
+        modal = Modal(self.dialog_parent(), "出错了", details.strip().splitlines()[-1])
         modal.action("OK")
         modal.open()
 
@@ -305,13 +305,13 @@ class MainWindow(QMainWindow, ScreenActions):
         self.check_for_updates()
         self.update_timer.start()
         if self.prefs["seen_version"] and self.prefs["seen_version"] != VERSION and not paths.MIGRATED:
-            self.toast(f"Androidbox updated to {VERSION}. What's new is on the GitHub releases page", "good")
+            self.toast(f"Androidbox 已更新到 {VERSION}。更新内容见 GitHub 的 Releases 页面", "good")
         if self.prefs["seen_version"] != VERSION:
             self.set_pref("seen_version", VERSION)
         if paths.MIGRATED:
-            self.toast("Welcome back to Androidbox. Your instances and settings were moved over from DroidCore", "good")
+            self.toast("欢迎回到 Androidbox。你的实例和设置已从 DroidCore 迁移过来", "good")
         if profiles.sync_missing():
-            self.toast("Your sync folder isn't available. Using this PC's copy of your profiles for now", "bad")
+            self.toast("同步文件夹不可用，暂时使用这台电脑上的档案副本", "bad")
         for controller in self.controllers.values():
             if controller.instance.autostart:
                 controller.start()
@@ -387,10 +387,9 @@ class MainWindow(QMainWindow, ScreenActions):
             return
         state = controller.state
         color = STATUS_COLORS.get(state, COLORS["dim"])
-        self.status.setText(f"<span style='color:{color}'>●</span>&nbsp; {STATES.get(state, 'Off')} · "
-                            f"{controller.instance.android}")
+        self.status.setText(f"<span style='color:{color}'>●</span>&nbsp; {STATES.get(state, '已关闭')} · {controller.instance.android}")
         off = state in ("off", "crashed")
-        self.power.setText("Start Android" if off else "Stop Android")
+        self.power.setText("启动 Android" if off else "停止 Android")
         # One green button per view: the Screen page already has its own Start Android in the middle
         self.power.setProperty("kind", None if off and self.page != "screen" else "secondary")
         self.power.setEnabled(state != "stopping")
@@ -631,10 +630,10 @@ class MainWindow(QMainWindow, ScreenActions):
 
     def set_up_browser(self, controller):
         if not controller.on:
-            self.toast("Start Android first")
+            self.toast("请先启动 Android")
             return
-        progress = Progress(self.dialog_parent(), "Ad-free browser",
-                            "Getting Firefox from Mozilla, then opening uBlock Origin in it.")
+        progress = Progress(self.dialog_parent(), "无广告浏览器",
+                            "先从 Mozilla 下载 Firefox，再在里面打开 uBlock Origin。")
         last = [0.0]
 
         def report(stage, done, total):
@@ -643,19 +642,18 @@ class MainWindow(QMainWindow, ScreenActions):
                 return
             last[0] = now
             if stage == "download":
-                text, fraction = f"Downloading Firefox · {done / 1e6:,.0f} of {total / 1e6:,.0f} MB", done / total
+                text, fraction = f"正在下载 Firefox · {done / 1e6:,.0f} / {total / 1e6:,.0f} MB", done / total
             else:
-                text, fraction = "Installing Firefox…", 1.0
+                text, fraction = "正在安装 Firefox…", 1.0
             self.later(lambda: progress.update_progress(text, fraction))
 
         def finished(_):
-            progress.done("One more tap", "Firefox is now your browser and it's open on uBlock Origin. Tap "
-                          "Add to Firefox, then Add. After that, ads are blocked on every website, YouTube included.")
+            progress.done("还差一步", "Firefox 已设为你的浏览器，并打开了 uBlock Origin 页面。点“添加到 Firefox”，再点“添加”。之后所有网站(包括 YouTube)的广告都会被拦截。")
             if controller is self.active():
                 self.show_page("screen")
 
         self.run(lambda: browser.set_up(controller.emulator, report), finished,
-                 lambda error: progress.done("Couldn't set up Firefox", str(error)))
+                 lambda error: progress.done("无法设置 Firefox", str(error)))
 
     def check_for_updates(self, manual=False):
         if not (manual or self.prefs["check_updates"]):
@@ -664,7 +662,7 @@ class MainWindow(QMainWindow, ScreenActions):
         def found(release):
             if not updates.newer(release.version):
                 if manual:
-                    self.toast(f"Androidbox {VERSION} is the newest version", "good")
+                    self.toast(f"Androidbox {VERSION} 已是最新版本", "good")
                 return
             if not manual and self.prefs["skipped_version"] == release.version:
                 return
@@ -679,32 +677,31 @@ class MainWindow(QMainWindow, ScreenActions):
 
         def failed(error):
             if manual:
-                self.toast("Couldn't reach GitHub. Check your internet connection", "bad")
+                self.toast("无法连接 GitHub，请检查网络连接", "bad")
 
         self.run(updates.latest, found, failed)
 
     def notes_for(self, release):
-        return f"\n\nWhat's new:\n{release.notes}" if release.notes else ""
+        return f"\n\n更新内容：\n{release.notes}" if release.notes else ""
 
     def offer_download_page(self, release):
         # A copy run from source, or a release without a checksum, is downloaded by hand
-        modal = Modal(self.dialog_parent(), f"Androidbox {release.version} is out",
-                      f"You have {VERSION}. The new version is on GitHub, ready to download.{self.notes_for(release)}")
-        modal.action("Skip this version", lambda: self.set_pref("skipped_version", release.version), kind="secondary")
-        modal.action("Download", lambda: QDesktopServices.openUrl(QUrl(release.page)))
+        modal = Modal(self.dialog_parent(), f"Androidbox {release.version} 已发布",
+                      f"你当前是 {VERSION}。新版本已在 GitHub 上，可以下载。{self.notes_for(release)}")
+        modal.action("跳过这个版本", lambda: self.set_pref("skipped_version", release.version), kind="secondary")
+        modal.action("下载", lambda: QDesktopServices.openUrl(QUrl(release.page)))
         modal.open()
 
     def offer_update_download(self, release):
-        modal = Modal(self.dialog_parent(), f"Androidbox {release.version} is out",
-                      f"You have {VERSION}. Androidbox can download the new version now, check it against GitHub's "
-                      f"checksum, and then ask before restarting to install it.{self.notes_for(release)}")
-        modal.action("Skip this version", lambda: self.set_pref("skipped_version", release.version), kind="secondary")
-        modal.action("Download", lambda: self.fetch_update(release, quiet=False))
+        modal = Modal(self.dialog_parent(), f"Androidbox {release.version} 已发布",
+                      f"你当前是 {VERSION}。Androidbox 可以现在下载新版本，用 GitHub 的校验值核对，然后在重启安装前先问你。{self.notes_for(release)}")
+        modal.action("跳过这个版本", lambda: self.set_pref("skipped_version", release.version), kind="secondary")
+        modal.action("下载", lambda: self.fetch_update(release, quiet=False))
         modal.open()
 
     def fetch_update(self, release, quiet):
         progress = None if quiet else Progress(self.dialog_parent(), f"Androidbox {release.version}",
-                                               "Downloading the update from GitHub.")
+                                               "正在从 GitHub 下载更新。")
         last = [0.0]
 
         def report(done, total):
@@ -722,7 +719,7 @@ class MainWindow(QMainWindow, ScreenActions):
 
         def failed(error):
             if progress:
-                progress.done("The update didn't download", f"{error}. Try again later, or get it from GitHub.")
+                progress.done("更新没有下载成功", f"{error}。请稍后再试，或者去 GitHub 下载。")
 
         self.run(lambda: updates.download(release, report), fetched, failed)
 
@@ -734,15 +731,14 @@ class MainWindow(QMainWindow, ScreenActions):
         if not self.isVisible():
             if self.tray_active() and self.offered_update != release.version:
                 self.offered_update = release.version
-                self.tray.showMessage(f"Androidbox {release.version} is ready", "Open Androidbox to install it.",
+                self.tray.showMessage(f"Androidbox {release.version} 已准备好", "打开 Androidbox 进行安装。",
                                       QSystemTrayIcon.MessageIcon.Information, 8000)
             return
         self.offered_update = release.version
-        modal = Modal(self.dialog_parent(), f"Androidbox {release.version} is ready",
-                      "Androidbox saves your Androids, installs the update and opens again. Windows may ask for "
-                      f"permission first.{self.notes_for(release)}")
-        modal.action("Later", kind="secondary")
-        modal.action("Restart and update", self.install_update)
+        modal = Modal(self.dialog_parent(), f"Androidbox {release.version} 已准备好",
+                      f"Androidbox 会保存你的 Android，安装更新后重新打开。Windows 可能会先请求权限。{self.notes_for(release)}")
+        modal.action("以后再说", kind="secondary")
+        modal.action("重启并更新", self.install_update)
         modal.open()
 
     def install_update(self):
@@ -754,33 +750,33 @@ class MainWindow(QMainWindow, ScreenActions):
             self.offered_update = None
             return self.fetch_update(release, quiet=False)
         # Show something at once; saving the Androids can take several seconds and the window used to just vanish
-        progress = Progress(self.dialog_parent(), f"Updating to Androidbox {release.version}",
-                            "Saving your Androids, then installing. Androidbox opens again by itself.")
-        progress.update_progress("Saving your Androids…", 1.0)
+        progress = Progress(self.dialog_parent(), f"正在更新到 Androidbox {release.version}",
+                            "正在保存你的 Android，然后安装。Androidbox 会自动重新打开。")
+        progress.update_progress("正在保存你的 Android…", 1.0)
         system.install_update(file)
         self.quit_app(patience=25, progress=progress)
 
     def export_controls(self, package):
-        file, _ = QFileDialog.getSaveFileName(self, "Export game controls", str(documents() / f"{package}.json"),
+        file, _ = QFileDialog.getSaveFileName(self, "导出游戏键位", str(documents() / f"{package}.json"),
                                               LAYOUT_FILTER)
         if file:
             keymap.export(package, file)
-            self.toast(f"Saved the layout to {Path(file).name}", "good")
+            self.toast(f"布局已保存到 {Path(file).name}", "good")
 
     def import_controls(self, package):
-        file, _ = QFileDialog.getOpenFileName(self, "Import game controls", str(documents()), LAYOUT_FILTER)
+        file, _ = QFileDialog.getOpenFileName(self, "导入游戏键位", str(documents()), LAYOUT_FILTER)
         if not file:
             return
         try:
             count = keymap.import_layout(package, file)
         except (OSError, ValueError, TypeError, KeyError):
-            self.toast("That file isn't a game controls layout", "bad")
+            self.toast("这个文件不是游戏键位布局", "bad")
             return
         for phone in [self.screen.phone, *(popout.screen.phone for popout in self.popouts.values())]:
             if phone.package == package:
                 phone.load_controls()
         self.controls_changed()
-        self.toast(f"Imported {count} controls for {package}", "good")
+        self.toast(f"已为 {package} 导入 {count} 个按键", "good")
 
     def arrange(self):
         running = [controller for controller in self.controllers.values() if controller.on]
@@ -804,18 +800,17 @@ class MainWindow(QMainWindow, ScreenActions):
         def resolved(result):
             packages, licenses = result
             size = sum(package.size for package in packages if not package.installed) / 1e9
-            modal = Modal(self.dialog_parent(), f"Download {instance.android}",
-                          f"{instance.name} runs {instance.android}, which isn't on this PC yet. It's a {size:.1f} GB "
-                          "download from Google, and you only need it once.")
+            modal = Modal(self.dialog_parent(), f"下载 {instance.android}",
+                          f"{instance.name} 运行的是 {instance.android}，这台电脑上还没有。需要从 Google 下载 {size:.1f} GB，只需下载一次。")
             terms = "\n\n".join(licenses.values())
-            modal.add(button("Read the license", lambda: show_text(self.dialog_parent(), "License", terms),
+            modal.add(button("阅读许可协议", lambda: show_text(self.dialog_parent(), "许可协议", terms),
                              kind="link"))
             modal.cancel()
-            modal.action("Agree and download", lambda: self.download_image(controller, packages))
+            modal.action("同意并下载", lambda: self.download_image(controller, packages))
             modal.open()
 
         self.run(lambda: installer.resolve(instance.api, tools=False), resolved,
-                 lambda _: self.toast("Couldn't reach Google. Check your internet connection", "bad"))
+                 lambda _: self.toast("无法连接 Google，请检查网络连接", "bad"))
 
     def redownload_image(self, controller):
         instance = controller.instance
@@ -823,24 +818,22 @@ class MainWindow(QMainWindow, ScreenActions):
         running = [other for other in same_image if other.state not in ("off", "crashed")]
         if running:
             names = ", ".join(other.instance.name for other in running)
-            self.toast(f"Stop {names} first: they share this Android image", "bad")
+            self.toast(f"请先停止 {names}：它们共用这个 Android 镜像", "bad")
             return
 
         def resolved(result):
             packages, _ = result
-            confirm(self.dialog_parent(), f"Redownload {instance.android}?",
-                   f"Gets the current version of {instance.android} straight from Google again, replacing the "
-                   "copy on this PC. Worth trying if Android reports it isn't Play Protect certified, or "
-                   "otherwise seems broken: Google occasionally fixes problems like that in a newer image.",
-                   "Redownload", lambda: self.download_image(controller, packages, force=True))
+            confirm(self.dialog_parent(), f"重新下载 {instance.android}？",
+                   f"从 Google 重新下载最新的 {instance.android}，替换这台电脑上的副本。Android 提示未通过 Play 保护机制认证，或者看起来坏了时值得一试：Google 偶尔会在新镜像里修复这类问题。",
+                   "重新下载", lambda: self.download_image(controller, packages, force=True))
 
         self.run(lambda: installer.resolve(instance.api, tools=False), resolved,
-                 lambda _: self.toast("Couldn't reach Google. Check your internet connection", "bad"))
+                 lambda _: self.toast("无法连接 Google，请检查网络连接", "bad"))
 
     def download_image(self, controller, packages, force=False):
         name = controller.instance.android
-        subtitle = "Straight from Google again." if force else "Straight from Google. This happens once."
-        progress = Progress(self.dialog_parent(), f"Getting {name}", subtitle)
+        subtitle = "再次直接从 Google 下载。" if force else "直接从 Google 下载，只需一次。"
+        progress = Progress(self.dialog_parent(), f"正在获取 {name}", subtitle)
         last = [0.0]
 
         def report(package, done, total, stage):
@@ -848,7 +841,7 @@ class MainWindow(QMainWindow, ScreenActions):
             if now - last[0] < 0.1 and done < total:
                 return
             last[0] = now
-            verb = {"download": "Downloading", "verify": "Verifying", "unpack": "Unpacking"}[stage]
+            verb = {"download": "正在下载", "verify": "正在校验", "unpack": "正在解压"}[stage]
             amount = f" · {done / 1e6:,.0f} of {total / 1e6:,.0f} MB" if stage == "download" else ""
             self.later(lambda: progress.update_progress(f"{verb} {name}{amount}", done / max(total, 1)))
 
@@ -857,25 +850,24 @@ class MainWindow(QMainWindow, ScreenActions):
             controller.start()
 
         self.run(lambda: installer.install(packages, report, force), installed,
-                 lambda error: progress.done("Download stopped", f"{error}. Start the instance again to resume."))
+                 lambda error: progress.done("下载已停止", f"{error}。再次启动实例即可继续下载。"))
 
     def back_up(self, controller):
         instance = controller.instance
         if controller.state not in ("off", "crashed"):
-            self.toast(f"Stop {instance.name} before backing it up")
+            self.toast(f"备份前请先停止 {instance.name}")
             return
-        file, _ = QFileDialog.getSaveFileName(self, "Back up instance",
-                                              str(documents() / f"{instance.name} backup.androidbox"), BACKUP_FILTER)
+        file, _ = QFileDialog.getSaveFileName(self, "备份实例",
+                                              str(documents() / f"{instance.name} 备份.androidbox"), BACKUP_FILTER)
         if not file:
             return
-        progress = Progress(self.dialog_parent(), "Backing up", f"Saving {instance.name} to {Path(file).name}.")
+        progress = Progress(self.dialog_parent(), "正在备份", f"正在把 {instance.name} 保存到 {Path(file).name}。")
         self.run(lambda: instances.backup(instance, file, self.byte_progress(progress)),
-                 lambda _: progress.done("Backup saved", f"{instance.name} is saved in {file}. Restore it any time "
-                                                         "from All instances."),
-                 lambda error: progress.done("Backup failed", str(error)))
+                 lambda _: progress.done("备份已保存", f"{instance.name} 已保存到 {file}。随时可以在“全部实例”里恢复。"),
+                 lambda error: progress.done("备份失败", str(error)))
 
     def restore_backup(self):
-        file, _ = QFileDialog.getOpenFileName(self, "Restore a backup", str(documents()), BACKUP_FILTER)
+        file, _ = QFileDialog.getOpenFileName(self, "恢复备份", str(documents()), BACKUP_FILTER)
         if not file:
             return
         try:
@@ -883,18 +875,18 @@ class MainWindow(QMainWindow, ScreenActions):
         except RuntimeError as error:
             self.toast(str(error), "bad")
             return
-        progress = Progress(self.dialog_parent(), "Restoring", f"Unpacking {Path(file).name}.")
+        progress = Progress(self.dialog_parent(), "正在恢复", f"正在解压 {Path(file).name}。")
 
         def restored(instance):
             if any(existing.name == instance.name for existing in self.instances):
                 instance.name = f"{instance.name} (restored)"
             instances.adopt(self.instances, instance)
             self.add_controller(instance)
-            progress.done("Restored", f"{instance.name} is back, with its apps and data.")
+            progress.done("已恢复", f"{instance.name} 回来了，应用和数据都在。")
             self.select(instance.id)
 
         self.run(lambda: instances.restore(file, slot, self.byte_progress(progress)), restored,
-                 lambda error: progress.done("Restore failed", str(error)))
+                 lambda error: progress.done("恢复失败", str(error)))
 
     def byte_progress(self, progress):
         last = [0.0]
@@ -914,33 +906,33 @@ class MainWindow(QMainWindow, ScreenActions):
         except RuntimeError as error:
             self.toast(str(error), "bad")
             return
-        modal = Modal(self.dialog_parent(), "New instance",
-                      "A separate Android with its own apps, accounts and settings.")
+        modal = Modal(self.dialog_parent(), "新建实例",
+                      "一台独立的 Android，有自己的应用、账号和设置。")
         name = QLineEdit(f"Android {len(self.instances) + 1}")
         name.setMaxLength(32)
         display = QComboBox()
         for preset, (width, height, _) in instances.RESOLUTIONS.items():
-            display.addItem(f"{preset}  ·  {width}×{height}", preset)
+            display.addItem(f"{instances.display_name(preset)}  ·  {width}×{height}", preset)
         android = QComboBox()
-        android.addItem("Android 16 (recommended)", "36")
-        android.addItem("Android 11 (runs older 32-bit games)", "30")
-        android.addItem("Android 4.1 — for OUYA/GameStick games (experimental, slow, no Play Store)",
+        android.addItem("Android 16(推荐)", "36")
+        android.addItem("Android 11(可运行较老的 32 位游戏)", "30")
+        android.addItem("Android 4.1 — 用于 OUYA/GameStick 游戏(实验性，较慢，没有 Play 商店)",
                         installer.LEGACY_API)
         storage = QComboBox()
         for size in instances.DISK_SIZES:
-            storage.addItem(f"{size} GB" + ("  (big games need more)" if size == instances.DISK_SIZES[0] else ""), size)
+            storage.addItem(f"{size} GB" + ("  (大型游戏需要更多)" if size == instances.DISK_SIZES[0] else ""), size)
         location, location_row = self.storage_location_picker(self.prefs["default_storage_path"])
-        modal.add(label("Name", "Section"))
+        modal.add(label("名称", "Section"))
         modal.add(name)
         saved = profiles.presets()
         start = QComboBox()
-        start.addItem("Standard settings", None)
+        start.addItem("标准设置", None)
         for values in saved:
             start.addItem(values["name"], values)
-        custom = [label("Display", "Section"), display, label("Android version", "Section"), android,
-                  label("Storage", "Section"), storage, label("Keep its files in", "Section"), location_row]
+        custom = [label("显示", "Section"), display, label("Android 版本", "Section"), android,
+                  label("存储空间", "Section"), storage, label("文件存放位置", "Section"), location_row]
         if saved:
-            modal.add(label("Start from", "Section"))
+            modal.add(label("起始配置", "Section"))
             modal.add(start)
 
             def pick():
@@ -951,7 +943,7 @@ class MainWindow(QMainWindow, ScreenActions):
         for widget in custom:
             modal.add(widget)
         modal.cancel()
-        modal.action("Create", lambda: self.create_instance(name.text(), display.currentData(), android.currentData(),
+        modal.action("创建", lambda: self.create_instance(name.text(), display.currentData(), android.currentData(),
                                                             start.currentData(), storage.currentData(),
                                                             location.text()))
         modal.open()
@@ -959,7 +951,7 @@ class MainWindow(QMainWindow, ScreenActions):
         name.selectAll()
 
     def choose_default_storage(self):
-        folder = QFileDialog.getExistingDirectory(self, "Default location for new instances",
+        folder = QFileDialog.getExistingDirectory(self, "新实例的默认位置",
                                                   self.prefs["default_storage_path"] or str(Path.home()))
         if folder:
             self.set_pref("default_storage_path", folder)
@@ -973,16 +965,16 @@ class MainWindow(QMainWindow, ScreenActions):
         default_path = self.prefs["default_storage_path"]
         field = QLineEdit(initial)
         field.setReadOnly(True)
-        field.setPlaceholderText("The default location" if default_path else "The same folder as Androidbox itself")
+        field.setPlaceholderText("默认位置" if default_path else "和 Androidbox 本身同一个文件夹")
 
         def browse():
-            folder = QFileDialog.getExistingDirectory(self, "Keep this instance's files in", field.text() or
+            folder = QFileDialog.getExistingDirectory(self, "这个实例的文件存放位置", field.text() or
                                                        default_path or str(Path.home()))
             if folder:
                 field.setText(folder)
 
-        choose = button("Choose…", browse, kind="secondary")
-        default = button("Default", lambda: field.setText(default_path), kind="secondary")
+        choose = button("选择…", browse, kind="secondary")
+        default = button("默认", lambda: field.setText(default_path), kind="secondary")
         return field, row(field, choose, default)
 
     def create_instance(self, name, display="Phone", api=installer.DEFAULT_API, preset=None,
@@ -1001,24 +993,24 @@ class MainWindow(QMainWindow, ScreenActions):
         instance = instances.create(self.instances, name.strip() or "Android", **hardware)
         self.add_controller(instance)
         self.select(instance.id)
-        self.toast(f"Created {instance.name}. Its first start takes a little longer.", "good")
+        self.toast(f"已创建 {instance.name}。第一次启动会稍慢一些。", "good")
 
     def clone_instance(self, controller):
         if controller.state not in ("off", "crashed"):
-            self.toast(f"Stop {controller.instance.name} before cloning it")
+            self.toast(f"克隆前请先停止 {controller.instance.name}")
             return
         try:
             slot = instances.free_slot(self.instances)
         except RuntimeError as error:
             self.toast(str(error), "bad")
             return
-        self.toast(f"Cloning {controller.instance.name}…")
+        self.toast(f"正在克隆 {controller.instance.name}…")
 
         def cloned(copy):
             instances.adopt(self.instances, copy)
             self.add_controller(copy)
             self.pages["instances"].refresh()
-            self.toast(f"Created {copy.name}", "good")
+            self.toast(f"已创建 {copy.name}", "good")
 
         self.run(lambda: instances.clone(controller.instance, slot), cloned)
 
@@ -1039,16 +1031,15 @@ class MainWindow(QMainWindow, ScreenActions):
 
             def erased(_=None):
                 self.deleting.discard(instance.id)
-                self.toast(f"Deleted {instance.name}", "good")
+                self.toast(f"已删除 {instance.name}", "good")
 
             popout = self.popouts.get(instance.id)
             if popout:
                 popout.close()
-            self.toast(f"Deleting {instance.name}…")
+            self.toast(f"正在删除 {instance.name}…")
             controller.stop(then=stopped)
 
-        confirm(self.dialog_parent(), f"Delete {instance.name}?", "This removes the instance with all of its apps "
-                "and data. This can't be undone.", "Delete", delete, danger=True)
+        confirm(self.dialog_parent(), f"删除 {instance.name}？", "这会移除该实例及其所有应用和数据。此操作无法撤销。", "删除", delete, danger=True)
 
     def rename(self, controller, text):
         text = text.strip()
@@ -1124,42 +1115,42 @@ class MainWindow(QMainWindow, ScreenActions):
 
         if controller:
             for name in ("screen", "controls", "macros", "library", "settings"):
-                add(f"Go to {PAGES[name][1]}", "Page", lambda name=name: self.show_page(name))
-        add("Go to All instances", "Page", lambda: self.select(None))
-        add("Go to Profile", "Page", lambda: self.show_page("profile"))
+                add(f"前往{PAGES[name][1]}", "页面", lambda name=name: self.show_page(name))
+        add("前往全部实例", "页面", lambda: self.select(None))
+        add("前往档案", "页面", lambda: self.show_page("profile"))
         if self.prefs["game_list"]:
-            add("Go to Game list", "Page", lambda: self.show_page("gamelist"))
+            add("前往游戏列表", "页面", lambda: self.show_page("gamelist"))
         for other in self.controllers.values():
             name = other.instance.name
-            add(f"Open {name}", "Instance", lambda other=other: self.select(other.instance.id))
+            add(f"打开 {name}", "实例", lambda other=other: self.select(other.instance.id))
             if other.state in ("off", "crashed"):
-                add(f"Start {name}", "Instance", other.start)
+                add(f"启动 {name}", "实例", other.start)
             elif other.state == "on":
-                add(f"Stop {name}", "Instance", other.stop)
+                add(f"停止 {name}", "实例", other.stop)
         for title, method, needs_live in (
-                ("Take a screenshot", "screenshot", True), ("Record the screen", "toggle_video", True),
-                ("Rotate the screen", "rotate", True), ("Full screen", "toggle_fullscreen", False),
-                ("Open in its own window", "toggle_popout", False), ("Install apps", "choose_apps", False),
-                ("Add files to Downloads", "choose_files", False), ("Save files from Android", "pull_files", True),
-                ("Set location", "choose_location", True), ("Shake the device", "shake", True),
-                ("Game controls on or off", "toggle_game_controls", False),
-                ("Edit game controls", "edit_controls", False), ("Record a macro", "record_macro", True),
-                ("Eco mode on or off", "toggle_eco", False), ("Mute on or off", "toggle_mute", False),
-                ("Sync input on or off", "toggle_sync", False), ("Keep Androidbox on top", "toggle_pin", False),
-                ("Show or hide the inspector", "toggle_inspector", False)):
+                ("截图", "screenshot", True), ("录屏", "toggle_video", True),
+                ("旋转屏幕", "rotate", True), ("全屏", "toggle_fullscreen", False),
+                ("在独立窗口中打开", "toggle_popout", False), ("安装应用", "choose_apps", False),
+                ("添加文件到 Download 文件夹", "choose_files", False), ("从 Android 导出文件", "pull_files", True),
+                ("设置位置", "choose_location", True), ("摇一摇设备", "shake", True),
+                ("开关游戏键位", "toggle_game_controls", False),
+                ("编辑游戏键位", "edit_controls", False), ("录制宏", "record_macro", True),
+                ("开关节能模式", "toggle_eco", False), ("开关静音", "toggle_mute", False),
+                ("开关同步输入", "toggle_sync", False), ("Androidbox 窗口置顶", "toggle_pin", False),
+                ("显示或隐藏检查器", "toggle_inspector", False)):
             if live or not needs_live:
-                add(title, "Action", getattr(self, method))
+                add(title, "操作", getattr(self, method))
         if controller:
             page = self.pages["settings"]
             page.refresh(controller)
             for title in page.titles():
-                add(title, "Setting", lambda title=title: (self.show_page("settings"), page.search(title)))
+                add(title, "设置", lambda title=title: (self.show_page("settings"), page.search(title)))
             if live:
                 for state in controller.emulator.snapshots():
-                    add(f"Load the saved state {state}", "Saved state",
+                    add(f"读取存档 {state}", "存档",
                         lambda state=state: self.load_snapshot(controller, state))
                 for macro in macros.load():
-                    add(f"Play the macro {macro['name']}", "Macro",
+                    add(f"播放宏 {macro['name']}", "宏",
                         lambda name=macro["name"]: controller.run_macro_named(name))
         return commands
 
@@ -1172,12 +1163,12 @@ class MainWindow(QMainWindow, ScreenActions):
         clock, stamp = time.strftime("%H:%M", now), time.strftime("%Y-%m-%d %H:%M", now)
         for controller in self.controllers.values():
             instance = controller.instance
-            for kind, at, action, message in (("start", instance.start_at, controller.start, "Started"),
-                                              ("stop", instance.stop_at, controller.stop, "Stopped")):
+            for kind, at, action, message in (("start", instance.start_at, controller.start, "启动"),
+                                              ("stop", instance.stop_at, controller.stop, "停止")):
                 if at == clock and self.scheduled.get((instance.id, kind)) != stamp:
                     self.scheduled[(instance.id, kind)] = stamp
                     action()
-                    self.toast(f"{message} {instance.name} on schedule")
+                    self.toast(f"已按计划{message} {instance.name}")
 
     def set_automation(self, controller, **changes):
         for key, value in changes.items():
@@ -1188,7 +1179,7 @@ class MainWindow(QMainWindow, ScreenActions):
         text = text.strip()
         found = re.fullmatch(r"([01]?\d|2[0-3])[:.]([0-5]\d)", text)
         if text and not found:
-            self.toast("Use a time like 08:30, in 24-hour form", "bad")
+            self.toast("请用 24 小时制时间，比如 08:30", "bad")
             self.refresh_settings()
             self.refresh_tools()
             return
@@ -1198,21 +1189,20 @@ class MainWindow(QMainWindow, ScreenActions):
 
     def save_snapshot(self, controller):
         if not controller.on:
-            self.toast("Start Android first", "bad")
+            self.toast("请先启动 Android", "bad")
             return
 
         def submit(text):
             name = emulator.snapshot_name(text)
             if name in controller.emulator.snapshots():
-                self.toast(f"There is already a state called {name}. Delete it first", "bad")
+                self.toast(f"已经有一个叫 {name} 的存档了，请先删掉它", "bad")
                 return False
-            self.toast(f"Saving {name}…")
+            self.toast(f"正在保存 {name}…")
             self.run(lambda: controller.emulator.save_snapshot(name),
-                     lambda ok: self.snapshot_done(ok, f"Saved the state {name}", "Couldn't save the state"))
+                     lambda ok: self.snapshot_done(ok, f"已保存存档 {name}", "无法保存存档"))
 
-        self.ask("Save the current state", "Keeps this instance exactly as it is now: its apps, its data and what's "
-                                           "on screen. Load it later to come back to this moment.",
-                 "Before the next level", "Save", submit)
+        self.ask("保存当前状态", "把这个实例原样保存下来：应用、数据和屏幕上的内容。以后读取它就能回到这一刻。",
+                 "打下一关之前", "保存", submit)
 
     def snapshot_done(self, ok, success, failure):
         self.toast(success if ok else failure, "good" if ok else "bad")
@@ -1222,16 +1212,15 @@ class MainWindow(QMainWindow, ScreenActions):
 
     def load_snapshot(self, controller, name):
         if not name or not controller.on:
-            self.toast("Start Android first", "bad")
+            self.toast("请先启动 Android", "bad")
             return
 
         def load():
-            self.toast(f"Loading {name}…")
+            self.toast(f"正在读取 {name}…")
             self.run(lambda: controller.emulator.load_snapshot(name),
-                     lambda ok: self.snapshot_done(ok, f"Back to {name}", "Couldn't load that state"))
+                     lambda ok: self.snapshot_done(ok, f"已回到 {name}", "无法读取这个存档"))
 
-        confirm(self.dialog_parent(), f"Go back to {name}?", "Everything done in this instance since it was saved "
-                "is lost, unless you save the current state first.", "Load it", load)
+        confirm(self.dialog_parent(), f"回到 {name}？", "这个实例在保存之后做的所有操作都会丢失，除非先保存当前状态。", "读取", load)
 
     def delete_snapshot(self, controller, name):
         if not name:
@@ -1244,25 +1233,24 @@ class MainWindow(QMainWindow, ScreenActions):
             shutil.rmtree(controller.instance.folder / "snapshots" / name, ignore_errors=True)
             return True
 
-        confirm(self.dialog_parent(), f"Delete {name}?", "The saved state is removed for good.", "Delete",
-                lambda: self.run(remove, lambda ok: self.snapshot_done(ok, f"Deleted {name}",
-                                                                       "Couldn't delete that state")), danger=True)
+        confirm(self.dialog_parent(), f"删除 {name}？", "这个存档会被永久删除。", "删除",
+                lambda: self.run(remove, lambda ok: self.snapshot_done(ok, f"已删除 {name}",
+                                                                       "无法删除这个存档")), danger=True)
 
     def collect_diagnostics(self, controller):
         instance = controller.instance
-        file, _ = QFileDialog.getSaveFileName(self, "Save diagnostics",
-                                              str(documents() / f"{instance.name} diagnostics.zip"),
-                                              "Zip files (*.zip)")
+        file, _ = QFileDialog.getSaveFileName(self, "保存诊断信息",
+                                              str(documents() / f"{instance.name} 诊断信息.zip"),
+                                              "Zip 文件 (*.zip)")
         if not file:
             return
-        self.toast("Collecting diagnostics…")
+        self.toast("正在收集诊断信息…")
 
         def done(problems):
-            self.toast(f"Saved {Path(file).name}. " + (f"Found {plural(problems, 'known problem')}: open "
-                       "summary.txt first" if problems else "No known problems in the log"), "good")
+            self.toast(f"已保存 {Path(file).name}。" + (f"发现 {plural(problems, '个已知问题')}：请先打开 summary.txt" if problems else "日志里没有发现已知问题"), "good")
 
         self.run(lambda: diagnostics.collect(controller.emulator, file), done,
-                 lambda error: self.toast(f"Couldn't save diagnostics: {error}", "bad"))
+                 lambda error: self.toast(f"无法保存诊断信息：{error}", "bad"))
 
     def set_hardware(self, controller, **changes):
         # A text box reports "finished" whenever it loses focus, changed or not
@@ -1272,13 +1260,13 @@ class MainWindow(QMainWindow, ScreenActions):
             setattr(controller.instance, key, value)
         controller.save()
         if controller.state in ("on", "booting"):
-            self.toast("Saved. Restart Android to use it")
+            self.toast("已保存。重启 Android 后生效")
 
     def test_proxy(self, text):
-        self.toast("Testing the proxy…")
+        self.toast("正在测试代理…")
         self.run(lambda: instances.test_proxy(text),
                  lambda result: self.toast(result[1], "good" if result[0] else "bad"),
-                 lambda error: self.toast(f"Couldn't test the proxy: {error}", "bad"))
+                 lambda error: self.toast(f"无法测试代理：{error}", "bad"))
 
     def set_resolution(self, controller, preset):
         width, height, density = instances.RESOLUTIONS[preset]
@@ -1292,29 +1280,28 @@ class MainWindow(QMainWindow, ScreenActions):
 
     def custom_resolution(self, controller):
         instance = controller.instance
-        modal = Modal(self.dialog_parent(), "Custom display",
-                      "Any size from 320 to 3840 pixels. Density is how large things look: 160 is small, 420 is a "
-                      "phone and 640 is huge.")
+        modal = Modal(self.dialog_parent(), "自定义显示",
+                      "尺寸可设 320 到 3840 像素。密度决定界面元素的大小：160 很小，420 相当于手机，640 很大。")
         fields = {key: QLineEdit(str(getattr(instance, key))) for key in instances.SIZE_LIMITS}
-        modal.add(label("Width and height, in pixels", "Section"))
+        modal.add(label("宽度和高度(像素)", "Section"))
         modal.add(row(fields["width"], fields["height"]))
-        modal.add(label("Density, in dpi", "Section"))
+        modal.add(label("密度(dpi)", "Section"))
         modal.add(fields["density"])
 
         def apply():
             try:
                 values = {key: int(field.text()) for key, field in fields.items()}
             except ValueError:
-                self.toast("Use whole numbers", "bad")
+                self.toast("请输入整数", "bad")
                 return False
             for key, (low, high) in instances.SIZE_LIMITS.items():
                 if not low <= values[key] <= high:
-                    self.toast(f"{key.capitalize()} has to be between {low} and {high}", "bad")
+                    self.toast(f"{dict(width='宽度', height='高度', density='密度').get(key, key)}必须在 {low} 到 {high} 之间", "bad")
                     return False
             self.set_hardware(controller, **values)
 
         modal.cancel()
-        modal.action("Use this display", apply)
+        modal.action("使用这个显示设置", apply)
         modal.closed.connect(self.refresh_settings)
         modal.open()
 
@@ -1334,10 +1321,9 @@ class MainWindow(QMainWindow, ScreenActions):
             if controller.state in ("on", "booting"):
                 controller.stop(then=controller.start)
             else:
-                self.toast(f"{instance.name} gets {size} GB the next time it starts")
+                self.toast(f"{instance.name} 下次启动时存储空间变为 {size} GB")
 
-        modal = confirm(self.dialog_parent(), "Change storage?", f"{instance.name} gets {size} GB, which erases every "
-                        "app and all data on it. This can't be undone.", "Erase and change", erase, danger=True)
+        modal = confirm(self.dialog_parent(), "修改存储空间？", f"{instance.name} 的存储空间将变为 {size} GB，这会清除上面的所有应用和数据。此操作无法撤销。", "清除并修改", erase, danger=True)
         modal.closed.connect(self.refresh_settings)
 
     def ask(self, title, text, default, action, submit):
@@ -1353,11 +1339,8 @@ class MainWindow(QMainWindow, ScreenActions):
         field.selectAll()
 
     def edit_mirrors(self, then=None):
-        modal = Modal(self.dialog_parent(), "Download mirrors",
-                      "Other places to get Android from when Google's servers are slow or blocked, one web address "
-                      "per line. They're tried in order after Google. Downloads are still checked against the "
-                      "checksums in the package list, whichever source they came from. Example: "
-                      "https://mirrors.cloud.tencent.com/AndroidSDK/")
+        modal = Modal(self.dialog_parent(), "下载镜像源",
+                      "Google 服务器慢或被墙时，从这些地址获取 Android，每行一个网址。它们会在 Google 之后依次尝试。无论从哪里下载，都会核对软件包列表里的校验值。示例：https://mirrors.cloud.tencent.com/AndroidSDK/")
         field = QPlainTextEdit("\n".join(self.prefs["mirrors"]))
         field.setPlaceholderText("https://mirrors.cloud.tencent.com/AndroidSDK/")
         field.setMinimumHeight(110)
@@ -1368,14 +1351,14 @@ class MainWindow(QMainWindow, ScreenActions):
             lines = [line.strip() for line in field.toPlainText().splitlines() if line.strip()]
             valid = [mirror for mirror in map(installer.normalize_mirror, lines) if mirror]
             if len(valid) < len(lines):
-                self.toast("Skipped lines that aren't web addresses starting with http:// or https://", "bad")
+                self.toast("已跳过不是以 http:// 或 https:// 开头的行", "bad")
             self.set_pref("mirrors", valid)
-            self.toast(f"Using {len(valid)} mirror{'s' if len(valid) != 1 else ''} after Google" if valid
-                       else "Downloading from Google only", "good")
+            self.toast(f"Google 之后使用 {len(valid)} 个镜像源" if valid
+                       else "只从 Google 下载", "good")
             if then:
                 then()
 
-        modal.action("Save", save)
+        modal.action("保存", save)
         modal.open()
         field.setFocus()
 
@@ -1392,7 +1375,7 @@ class MainWindow(QMainWindow, ScreenActions):
             action.setChecked(name == current)
             action.triggered.connect(lambda _=False, target=name: self.switch_profile(target))
         menu.addSeparator()
-        menu.addAction("Manage profiles…", lambda: self.show_page("profile"))
+        menu.addAction("管理档案…", lambda: self.show_page("profile"))
         menu.exec(self.profile_chip.mapToGlobal(QPoint(0, self.profile_chip.height() + 4)))
 
     def phones(self):
@@ -1420,14 +1403,14 @@ class MainWindow(QMainWindow, ScreenActions):
             return
         if profiles.changed_outside():
             self.reload_profile()
-            self.toast("Your profile was updated from another PC")
+            self.toast("你的档案已被另一台电脑更新")
 
     def switch_profile(self, name):
         if name == profiles.active():
             return
         profiles.activate(name)
         self.reload_profile()
-        self.toast(f"Switched to {name}", "good")
+        self.toast(f"已切换到 {name}", "good")
 
     def new_profile(self):
         def submit(text):
@@ -1438,7 +1421,7 @@ class MainWindow(QMainWindow, ScreenActions):
                 return False
             self.switch_profile(name)
 
-        self.ask("New profile", "Start fresh with your own game controls, macros and presets.", "", "Create", submit)
+        self.ask("新建档案", "从头开始，使用你自己的游戏键位、宏和预设。", "", "创建", submit)
 
     def rename_profile(self, name):
         def submit(text):
@@ -1449,7 +1432,7 @@ class MainWindow(QMainWindow, ScreenActions):
                 return False
             self.reload_profile()
 
-        self.ask("Rename profile", f"A new name for {name}.", name, "Rename", submit)
+        self.ask("重命名档案", f"给 {name} 起个新名字。", name, "重命名", submit)
 
     def duplicate_profile(self, name):
         def submit(text):
@@ -1459,17 +1442,17 @@ class MainWindow(QMainWindow, ScreenActions):
                 self.toast(str(error), "bad")
                 return False
             self.pages["profile"].refresh()
-            self.toast(f"Created {text.strip()}", "good")
+            self.toast(f"已创建 {text.strip()}", "good")
 
-        self.ask("Duplicate profile", f"Copy {name} with all of its layouts, macros and presets.",
-                 profiles.unique(f"{name} copy"), "Duplicate", submit)
+        self.ask("复制档案", f"复制 {name}，包括它所有的布局、宏和预设。",
+                 profiles.unique(f"{name} copy"), "复制", submit)
 
     def delete_profile(self, name):
         if len(profiles.names()) < 2:
-            self.toast("Keep at least one profile", "bad")
+            self.toast("至少要保留一个档案", "bad")
             return
         layouts, saved, presets = profiles.summary(name)
-        note = " It is deleted on every PC that syncs it." if profiles.syncing() else ""
+        note = "所有同步它的电脑上都会删除。" if profiles.syncing() else ""
 
         def delete():
             if name == profiles.active():
@@ -1481,20 +1464,19 @@ class MainWindow(QMainWindow, ScreenActions):
                 self.toast(str(error), "bad")
                 return
             self.pages["profile"].refresh()
-            self.toast(f"Deleted {name}", "good")
+            self.toast(f"已删除 {name}", "good")
 
-        confirm(self.dialog_parent(), f"Delete {name}?", f"This removes its {layouts} game layouts, {saved} macros "
-                f"and {presets} presets. This can't be undone.{note}", "Delete", delete, danger=True)
+        confirm(self.dialog_parent(), f"删除 {name}？", f"这会移除它的 {layouts} 个游戏布局、{saved} 个宏和 {presets} 个预设。此操作无法撤销。{note}", "删除", delete, danger=True)
 
     def export_profile(self, name):
-        file, _ = QFileDialog.getSaveFileName(self, "Export profile", str(documents() / f"{name}{profiles.EXTENSION}"),
+        file, _ = QFileDialog.getSaveFileName(self, "导出档案", str(documents() / f"{name}{profiles.EXTENSION}"),
                                               PROFILE_FILTER)
         if file:
             profiles.export(name, file)
-            self.toast(f"Saved {name} to {Path(file).name}", "good")
+            self.toast(f"已把 {name} 保存到 {Path(file).name}", "good")
 
     def import_profile(self):
-        file, _ = QFileDialog.getOpenFileName(self, "Import a profile", str(documents()), PROFILE_FILTER)
+        file, _ = QFileDialog.getOpenFileName(self, "导入档案", str(documents()), PROFILE_FILTER)
         if not file:
             return
         try:
@@ -1503,34 +1485,34 @@ class MainWindow(QMainWindow, ScreenActions):
             self.toast(str(error), "bad")
             return
         self.pages["profile"].refresh()
-        self.toast(f"Imported {name}. Switch to it whenever you like", "good")
+        self.toast(f"已导入 {name}，随时可以切换过去", "good")
 
     def choose_sync_folder(self):
         start = profiles.sync_folder() or str(Path.home())
-        folder = QFileDialog.getExistingDirectory(self, "Choose a sync folder", start)
+        folder = QFileDialog.getExistingDirectory(self, "选择同步文件夹", start)
         if not folder or Path(folder) == Path(profiles.sync_folder() or "."):
             return
         try:
             uploaded, found = profiles.start_sync(folder)
         except OSError as error:
-            self.toast(f"Couldn't use that folder: {error}", "bad")
+            self.toast(f"无法使用这个文件夹：{error}", "bad")
             return
         self.reload_profile()
         parts = []
         if uploaded:
-            parts.append(f"added {plural(uploaded, 'profile')} from this PC")
+            parts.append(f"从这台电脑添加了 {plural(uploaded, '个档案')}")
         if found:
-            parts.append(f"found {plural(found, 'profile')} already there")
-        self.toast(f"Syncing through {Path(folder).name}" + (f": {', '.join(parts)}" if parts else ""), "good")
+            parts.append(f"发现那里已有 {plural(found, '个档案')}")
+        self.toast(f"正在通过 {Path(folder).name} 同步" + (f": {', '.join(parts)}" if parts else ""), "good")
 
     def stop_syncing(self):
         try:
             profiles.stop_sync()
         except OSError as error:
-            self.toast(f"Couldn't copy your profiles back: {error}", "bad")
+            self.toast(f"无法把档案复制回来：{error}", "bad")
             return
         self.reload_profile()
-        self.toast("Sync is off. This PC keeps its own copy of your profiles", "good")
+        self.toast("同步已关闭。这台电脑保留自己的档案副本", "good")
 
     def save_preset(self, controller):
         instance = controller.instance
@@ -1541,9 +1523,9 @@ class MainWindow(QMainWindow, ScreenActions):
             except (OSError, ValueError) as error:
                 self.toast(str(error), "bad")
                 return False
-            self.toast(f"Saved the preset {name} to {profiles.active()}", "good")
+            self.toast(f"已把预设 {name} 保存到 {profiles.active()}", "good")
 
-        self.ask("Save as a preset", "Name it, and it shows up when you create an instance.", instance.name, "Save",
+        self.ask("另存为预设", "起个名字，新建实例时就能看到它。", instance.name, "保存",
                  submit)
 
     def delete_preset(self, name):
@@ -1565,11 +1547,11 @@ class MainWindow(QMainWindow, ScreenActions):
                 if phone.package == package:
                     phone.load_controls()
             self.controls_changed()
-            self.toast(f"Started from the {name} layout. Move each control onto the game's button", "good")
+            self.toast(f"已从 {name} 布局开始。把每个按键挪到游戏对应的按钮上", "good")
 
         if keymap.load(package):
-            confirm(self.dialog_parent(), "Replace this game's controls?",
-                    f"The {name} layout takes the place of the controls you set up for {package}.", "Replace", apply,
+            confirm(self.dialog_parent(), "替换这个游戏的键位？",
+                    f"{name} 布局将替换你为 {package} 设置的键位。", "替换", apply,
                     danger=True)
         else:
             apply()
@@ -1585,10 +1567,10 @@ class MainWindow(QMainWindow, ScreenActions):
         if keymap.load(package) or profiles.game(package).get("fps"):
             return
         self.set_pref("game_list_offered", [*self.prefs["game_list_offered"], package][-500:])
-        parts = [part for part, there in (("a frame rate", listed.get("fps")), ("controls", listed.get("controls")))
+        parts = [part for part, there in (("帧率", listed.get("fps")), ("键位", listed.get("controls")))
                  if there]
-        self.offer.show_offer(f"The game list has {' and '.join(parts)} for {listed['name']}. Use them?",
-                              "Use them", lambda: self.use_game_setup(controller, package))
+        self.offer.show_offer(f"游戏列表里有 {listed['name']} 的{'和'.join(parts)}，要使用吗？",
+                              "使用", lambda: self.use_game_setup(controller, package))
 
     def open_link(self, url):
         QDesktopServices.openUrl(QUrl(url))
@@ -1597,12 +1579,12 @@ class MainWindow(QMainWindow, ScreenActions):
         def opened(result):
             code, output = result
             if code != 0:
-                self.toast(f"Google Play didn't open: {output.splitlines()[-1] if output else 'no answer'}", "bad")
+                self.toast(f"Google Play 没有打开：{output.splitlines()[-1] if output else '没有响应'}", "bad")
                 return
             self.select(controller.instance.id)
 
         self.run(lambda: controller.emulator.open_url(gamelist.play_link(package)), opened,
-                 lambda error: self.toast(f"Google Play didn't open: {error}", "bad"))
+                 lambda error: self.toast(f"Google Play 没有打开：{error}", "bad"))
 
     def use_game_setup(self, controller, package):
         listed = gamelist.entry(package)
@@ -1620,19 +1602,17 @@ class MainWindow(QMainWindow, ScreenActions):
             self.controls_changed()
             if self.page in ("library", "gamelist") and (self.active() or self.page == "gamelist"):
                 self.show_page(self.page)
-            self.toast(f"Using the game list's {' and '.join(changed)} for {listed['name']}", "good")
+            self.toast(f"已为 {listed['name']} 使用游戏列表中的{'和'.join(changed)}", "good")
 
         if listed.get("controls") and keymap.load(package):
-            confirm(self.dialog_parent(), "Replace this game's controls?",
-                    f"The game list's layout takes the place of the controls you set up for {listed['name']}. "
-                    "Export yours first on the Controls page if you want to keep them.", "Replace", apply, danger=True)
+            confirm(self.dialog_parent(), "替换这个游戏的键位？",
+                    f"游戏列表中的布局将替换你为 {listed['name']} 设置的键位。想保留的话，请先在“游戏键位”页导出。", "替换", apply, danger=True)
         else:
             apply()
 
     def share_to_game_list(self, controller, package, name):
-        modal = Modal(self.dialog_parent(), "Share to the game list",
-                      "Makes a file with how this game runs here, its frame rate and its controls, to add to the "
-                      "game list on GitHub. Only share what you have checked yourself.", width=520)
+        modal = Modal(self.dialog_parent(), "分享到游戏列表",
+                      "生成一个文件，记录这个游戏在这里的运行情况、帧率和键位，用来添加到 GitHub 上的游戏列表。请只分享你亲自测试过的内容。", width=520)
         title = QLineEdit(name)
         title.setMaxLength(gamelist.NAME_LIMIT)
         works = QComboBox()
@@ -1640,12 +1620,12 @@ class MainWindow(QMainWindow, ScreenActions):
             works.addItem(words, value)
         notes = QLineEdit()
         notes.setMaxLength(gamelist.NOTES_LIMIT)
-        notes.setPlaceholderText("Anything worth knowing: a setting to change, what doesn't work")
-        modal.add(label("Name", "Section"))
+        notes.setPlaceholderText("值得一提的内容：需要改的设置、哪些功能不能用")
+        modal.add(label("名称", "Section"))
         modal.add(title)
-        modal.add(label(f"How it runs on {gamelist.android_name(controller.instance.api)}", "Section"))
+        modal.add(label(f"在 {gamelist.android_name(controller.instance.api)} 上的运行情况", "Section"))
         modal.add(works)
-        modal.add(label("Notes", "Section"))
+        modal.add(label("备注", "Section"))
         modal.add(notes)
         modal.cancel()
 
@@ -1656,19 +1636,18 @@ class MainWindow(QMainWindow, ScreenActions):
             if wrong:
                 self.toast(wrong[0], "bad")
                 return
-            file, _ = QFileDialog.getSaveFileName(self, "Save the game list entry",
+            file, _ = QFileDialog.getSaveFileName(self, "保存游戏列表条目",
                                                   str(documents() / f"{package}.json"), LAYOUT_FILTER)
             if not file:
                 return
             Path(file).write_text(json.dumps(entry, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-            done = Modal(self.dialog_parent(), "Saved",
-                         f"{Path(file).name} is ready. Add it to the games folder on GitHub in a pull request, or "
-                         "upload it there with Add file, and it shows up for everyone once it is merged.")
-            done.cancel("Close")
-            done.action("Open the games folder", lambda: self.open_link(gamelist.CONTRIBUTE))
+            done = Modal(self.dialog_parent(), "已保存",
+                         f"{Path(file).name} 已准备好。通过 Pull Request 把它加到 GitHub 上的 games 文件夹，或者用 Add file 上传到那里，合并后所有人都能看到。")
+            done.cancel("关闭")
+            done.action("打开 games 文件夹", lambda: self.open_link(gamelist.CONTRIBUTE))
             done.open()
 
-        modal.action("Save…", save)
+        modal.action("保存…", save)
         modal.open()
 
     def set_game_fps(self, controller, package, fps):
@@ -1682,14 +1661,14 @@ class MainWindow(QMainWindow, ScreenActions):
                 controller.running.discard(package)
                 if self.page == "library" and self.active() is controller:
                     self.show_page("library")
-            self.toast(f"Stopped {app_name(package)}" if ok else f"Couldn't stop {app_name(package)}",
+            self.toast(f"已停止 {app_name(package)}" if ok else f"无法停止 {app_name(package)}",
                        "good" if ok else "bad")
 
         self.run(lambda: controller.emulator.force_stop(package), finished)
 
     def pick_apps(self, controller):
-        files, _ = QFileDialog.getOpenFileNames(self, "Install apps", str(documents()),
-                                                "Android apps (*.apk *.apkm *.xapk *.apks);;All files (*)")
+        files, _ = QFileDialog.getOpenFileNames(self, "安装应用", str(documents()),
+                                                "Android 应用 (*.apk *.apkm *.xapk *.apks);;所有文件 (*)")
         if files:
             controller.open_files(files)
 
@@ -1703,7 +1682,7 @@ class MainWindow(QMainWindow, ScreenActions):
             controller.running.clear()
             if self.page == "library" and self.active() is controller:
                 self.show_page("library")
-            self.toast(f"Stopped {count} app{'s' if count != 1 else ''}", "good")
+            self.toast(f"已停止 {count} 个应用", "good")
 
         self.run(stop, finished)
 
@@ -1711,14 +1690,14 @@ class MainWindow(QMainWindow, ScreenActions):
         def clear():
             def finished(ok):
                 controller.running.discard(package)
-                self.toast(f"Cleared {app_name(package)}'s data" if ok else f"Couldn't clear {app_name(package)}",
+                self.toast(f"已清除 {app_name(package)} 的数据" if ok else f"无法清除 {app_name(package)}",
                            "good" if ok else "bad")
 
             self.run(lambda: controller.emulator.clear_data(package), finished)
 
-        confirm(self.dialog_parent(), f"Clear {app_name(package)}'s data?",
-                "Its saved games, settings and sign-ins on this instance are erased. The app stays installed.",
-                "Clear data", clear, danger=True)
+        confirm(self.dialog_parent(), f"清除 {app_name(package)} 的数据？",
+                "它在这个实例上的游戏存档、设置和登录信息都会被清除。应用本身保留。",
+                "清除数据", clear, danger=True)
 
     def uninstall_app(self, controller, package):
         def uninstall():
@@ -1726,13 +1705,13 @@ class MainWindow(QMainWindow, ScreenActions):
                 controller.apps = None
                 if self.page == "library":
                     self.show_page("library")
-                text = f"Removed {app_name(package)}" if ok else f"Couldn't remove {package}"
+                text = f"已移除 {app_name(package)}" if ok else f"无法移除 {package}"
                 self.toast(text, "good" if ok else "bad")
 
             self.run(lambda: controller.emulator.uninstall(package), finished)
 
-        confirm(self.dialog_parent(), f"Uninstall {app_name(package)}?", "Its data on this instance goes with it.",
-                "Uninstall", uninstall, danger=True)
+        confirm(self.dialog_parent(), f"卸载 {app_name(package)}？", "它在这个实例上的数据也会一起删除。",
+                "卸载", uninstall, danger=True)
 
     def shortcut_for(self, controller, package=None):
         instance = controller.instance
@@ -1740,10 +1719,10 @@ class MainWindow(QMainWindow, ScreenActions):
         title = re.sub(r'[\\/:*?"<>|]', "", f"{name} on {instance.name}" if package else f"{name} (Androidbox)").strip()
         arguments = ["--instance", instance.id] + (["--launch", package, "--fullscreen"] if package else [])
         desktop = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation))
-        text = f"Opens {name} in Androidbox" if package else f"Starts {instance.name} in Androidbox"
+        text = f"在 Androidbox 中打开 {name}" if package else f"在 Androidbox 中启动 {instance.name}"
         self.run(lambda: system.shortcut(desktop / f"{title}{system.SHORTCUT_SUFFIX}", arguments, text),
-                 lambda _: self.toast(f"Put {title} on your desktop", "good"),
-                 lambda error: self.toast(f"Couldn't make the shortcut: {error}", "bad"))
+                 lambda _: self.toast(f"已把 {title} 放到桌面", "good"),
+                 lambda error: self.toast(f"无法创建快捷方式：{error}", "bad"))
 
     def find_instance(self, wanted):
         wanted = (wanted or "").lower()
@@ -1761,7 +1740,7 @@ class MainWindow(QMainWindow, ScreenActions):
             self.bring_back()
         controller = self.find_instance(request.get("instance")) or (self.active() if request.get("launch") else None)
         if request.get("instance") and not controller:
-            self.toast(f"There's no instance called {request['instance']}", "bad")
+            self.toast(f"没有叫 {request['instance']} 的实例", "bad")
         if not controller:
             return
         if request.get("launch"):
@@ -1798,13 +1777,13 @@ class MainWindow(QMainWindow, ScreenActions):
     def fill_tray_menu(self):
         menu = self.tray_menu
         menu.clear()
-        menu.addAction("Open Androidbox", self.bring_back)
+        menu.addAction("打开 Androidbox", self.bring_back)
         menu.addSeparator()
         for controller in self.controllers.values():
-            verb = "Stop" if controller.state not in ("off", "crashed") else "Start"
+            verb = "停止" if controller.state not in ("off", "crashed") else "启动"
             menu.addAction(f"{verb} {controller.instance.name}", lambda c=controller: self.toggle_controller(c))
         menu.addSeparator()
-        menu.addAction("Quit Androidbox", self.quit_app)
+        menu.addAction("退出 Androidbox", self.quit_app)
 
     def toggle_controller(self, controller):
         if controller.state in ("off", "crashed"):
@@ -1850,11 +1829,9 @@ class MainWindow(QMainWindow, ScreenActions):
                 wanted.setdefault(macro["hotkey"], lambda text=macro["hotkey"]: self.global_macro(text))
         refused = self.hotkeys.set(wanted)
         if refused and announce and not self.hotkeys.supported:
-            self.toast("Shortcuts that work while another program is in front aren't available on Linux, because "
-                       "the desktop doesn't let a program listen for them", "bad")
+            self.toast("Linux 上无法使用在其他程序处于前台时也生效的快捷键，因为桌面环境不允许程序监听它们", "bad")
         elif refused and announce:
-            self.toast(f"Windows won't give Androidbox {', '.join(refused)}. Use Ctrl, Alt, Shift or Win with a key, "
-                       "and one no other program has taken", "bad")
+            self.toast(f"Windows 不允许 Androidbox 使用 {'、'.join(refused)}。请用 Ctrl、Alt、Shift 或 Win 加一个键，并且没有被其他程序占用", "bad")
 
     def set_boss_key(self, text):
         self.set_pref("boss_key", text)
@@ -1889,36 +1866,33 @@ class MainWindow(QMainWindow, ScreenActions):
         try:
             system.start_with_windows(enabled)
         except OSError as error:
-            self.toast(f"{system.SIGN_IN_NAME.capitalize()} wouldn't allow that: {error}", "bad")
+            self.toast(f"{system.SIGN_IN_NAME}不允许这样做：{error}", "bad")
             return
-        self.toast("Androidbox will open in the tray when you sign in" if enabled else "Androidbox no longer starts "
-                   f"with {system.SIGN_IN_NAME}")
+        self.toast("登录系统时 Androidbox 会在托盘中打开" if enabled else f"Androidbox 不再随 {system.SIGN_IN_NAME} 启动")
 
     def move_files(self):
         if any(controller.state not in ("off", "crashed") for controller in self.controllers.values()):
-            self.toast("Stop every Android first", "bad")
+            self.toast("请先停止所有 Android", "bad")
             return
-        folder = QFileDialog.getExistingDirectory(self, "Choose where Androidbox keeps its files",
+        folder = QFileDialog.getExistingDirectory(self, "选择 Androidbox 存放文件的位置",
                                                   str(paths.HOME.parent))
         if not folder:
             return
         target = relocate.target_for(folder)
-        confirm(self.dialog_parent(), "Move Androidbox's files?",
-                f"Everything moves to {target}. That can take a few minutes, and Androidbox restarts when it's done. "
-                "The old copy is deleted after the restart.", "Move", lambda: self.start_move(folder))
+        confirm(self.dialog_parent(), "移动 Androidbox 的文件？",
+                f"所有内容会移动到 {target}。可能需要几分钟，完成后 Androidbox 会重启。旧副本在重启后删除。", "移动", lambda: self.start_move(folder))
 
     def start_move(self, folder):
-        progress = Progress(self.dialog_parent(), "Moving files", "Copying Android's files to the new place.")
+        progress = Progress(self.dialog_parent(), "正在移动文件", "正在把 Android 的文件复制到新位置。")
 
         def moved(target):
             progress.close_modal()
-            modal = Modal(self.dialog_parent(), "Files moved", f"Androidbox now keeps its files in {target}. It has "
-                          "to restart to use them.", dismissable=False)
-            modal.action("Restart Androidbox", self.restart)
+            modal = Modal(self.dialog_parent(), "文件已移动", f"Androidbox 现在把文件存放在 {target}，需要重启才能使用。", dismissable=False)
+            modal.action("重启 Androidbox", self.restart)
             modal.open()
 
         self.run(lambda: relocate.move(folder, self.byte_progress(progress)), moved,
-                 lambda error: progress.done("Couldn't move the files", str(error)))
+                 lambda error: progress.done("无法移动文件", str(error)))
 
     def restart(self):
         # Once only: a second helper would start a second copy of Androidbox
@@ -1947,7 +1921,7 @@ class MainWindow(QMainWindow, ScreenActions):
             part.hide()
         self.screen.set_edge_to_edge(True)
         self.showFullScreen()
-        self.toast("Press F11 to leave full screen")
+        self.toast("按 F11 退出全屏")
 
     def closeEvent(self, event):
         event.ignore()
@@ -1955,8 +1929,7 @@ class MainWindow(QMainWindow, ScreenActions):
             self.hide_to_tray()
             if not self.told_about_tray:
                 self.told_about_tray = True
-                self.tray.showMessage("Androidbox is still running", "Open it again from the tray icon. Quit from "
-                                      "there to shut Android down.", QSystemTrayIcon.MessageIcon.Information, 5000)
+                self.tray.showMessage("Androidbox 仍在运行", "可以从托盘图标重新打开。要关闭 Android，请从托盘退出。", QSystemTrayIcon.MessageIcon.Information, 5000)
             return
         self.quit_app()
 

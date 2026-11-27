@@ -45,7 +45,7 @@ def download(progress):
         intact = False
     if not intact:
         partial.unlink()
-        raise RuntimeError("The Firefox download was damaged. Try again.")
+        raise RuntimeError("Firefox 下载后已损坏，请重试。")
     partial.rename(target)
     return target
 
@@ -57,7 +57,7 @@ def set_up(emulator, progress):
         progress("install", 0, 1)
         ok, reason = emulator.install(apk)
         if not ok:
-            raise RuntimeError(f"Firefox didn't install: {reason}")
+            raise RuntimeError(f"Firefox 没有装上：{reason}")
     emulator.adb("shell", f"cmd role add-role-holder android.app.role.BROWSER {PACKAGE}")
     if fresh:
         emulator.adb("shell", f"monkey -p {PACKAGE} -c android.intent.category.LAUNCHER 1")

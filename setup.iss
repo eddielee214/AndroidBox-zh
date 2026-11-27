@@ -1,4 +1,4 @@
-; Inno Setup script for the Androidbox installer. build.ps1 compiles it and passes the version.
+﻿; Inno Setup script for the Androidbox installer. build.ps1 compiles it and passes the version.
 ; The wizard artwork in installer\ comes from installer\make_art.py.
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -9,12 +9,12 @@ AppId={{A34B18DE-2373-4C2B-8241-2922464CCACB}
 AppName=Androidbox
 AppVersion={#AppVersion}
 AppPublisher=Wolklaw
-AppPublisherURL=https://github.com/Wolklaw/Androidbox
-AppSupportURL=https://github.com/Wolklaw/Androidbox/issues
-AppUpdatesURL=https://github.com/Wolklaw/Androidbox/releases
+AppPublisherURL=https://github.com/eddielee214/AndroidBox-zh
+AppSupportURL=https://github.com/eddielee214/AndroidBox-zh/issues
+AppUpdatesURL=https://github.com/eddielee214/AndroidBox-zh/releases
 VersionInfoVersion={#AppVersion}.0
 VersionInfoCompany=Wolklaw
-VersionInfoDescription=Androidbox Setup
+VersionInfoDescription=Androidbox 安装程序
 ; Program Files for everyone by default. The first page offers "just for me" to people without admin rights
 DefaultDirName={code:DefaultDir}
 DisableProgramGroupPage=yes
@@ -42,21 +42,22 @@ AppMutex=Local\Androidbox,Local\DroidCore
 CloseApplications=no
 
 [Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
+; 汉化版：安装向导用 Inno Setup 自带的简体中文语言文件
+Name: "chinesesimp"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Messages]
-WelcomeLabel1=Android on your PC.%nNo ads.
-WelcomeLabel2=Androidbox runs Google's official Android Emulator on your graphics card, with Google Play, game controls and several Androids at once.%n%nThis installs Androidbox {#AppVersion}. Android itself downloads from Google the first time you open it.
-LicenseLabel=Androidbox is free and open source. Here is its license.
-SelectTasksLabel2=Pick what Setup should do besides installing Androidbox.
-FinishedHeadingLabel=Androidbox is ready
-FinishedLabelNoIcons=Androidbox is installed. Open it and choose Download and install to get Android.
-FinishedLabel=Androidbox is installed. Open it from the Start menu and choose Download and install to get Android.
-FinishedRestartLabel=Windows needs to restart to finish turning on the Windows Hypervisor Platform, which Android needs in order to run. Restart now?
+WelcomeLabel1=在电脑上运行 Android。%n没有广告。
+WelcomeLabel2=Androidbox 用你的显卡运行 Google 官方的 Android 模拟器，带 Google Play、游戏键位，还能同时运行多个 Android。%n%n即将安装 Androidbox {#AppVersion}（汉化版）。Android 本身会在第一次打开时从 Google 下载。
+LicenseLabel=Androidbox 是免费的开源软件，以下是它的许可协议。
+SelectTasksLabel2=除了安装 Androidbox，还要让安装程序做些什么？
+FinishedHeadingLabel=Androidbox 已就绪
+FinishedLabelNoIcons=Androidbox 已安装。打开它并选择“下载并安装”来获取 Android。
+FinishedLabel=Androidbox 已安装。从开始菜单打开它，并选择“下载并安装”来获取 Android。
+FinishedRestartLabel=Windows 需要重启才能完成开启“Windows 虚拟机监控程序平台”，Android 运行需要它。现在重启吗？
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "hypervisor"; Description: "Turn on Windows Hypervisor Platform (Android can't start without it, and it needs a restart)"; GroupDescription: "Windows:"; Check: HypervisorOff
+Name: "hypervisor"; Description: "开启 Windows 虚拟机监控程序平台(没有它 Android 无法启动，需要重启)"; GroupDescription: "Windows："; Check: HypervisorOff
 
 [Files]
 Source: "dist\Androidbox\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -110,14 +111,14 @@ procedure TurnOnHypervisor;
 var
   Code: Integer;
 begin
-  WizardForm.StatusLabel.Caption := 'Turning on Windows Hypervisor Platform...';
+  WizardForm.StatusLabel.Caption := '正在开启 Windows 虚拟机监控程序平台...';
   WizardForm.FilenameLabel.Caption := '';
   if Exec(ExpandConstant('{sys}\dism.exe'), '/online /enable-feature /featurename:HypervisorPlatform /all /norestart',
           '', SW_HIDE, ewWaitUntilTerminated, Code) and ((Code = 0) or (Code = 3010)) then
     Restart := True
   else
-    SuppressibleMsgBox('Windows would not turn on the Windows Hypervisor Platform. Androidbox shows how to turn it ' +
-                       'on yourself the first time you open it.', mbInformation, MB_OK, IDOK);
+    SuppressibleMsgBox('Windows 没能开启“Windows 虚拟机监控程序平台”。第一次打开 Androidbox 时，' +
+                       '它会告诉你如何手动开启。', mbInformation, MB_OK, IDOK);
 end;
 
 // Earlier versions installed for the current user only. Remove that copy when installing for everyone, so there
@@ -169,9 +170,9 @@ begin
   Shown := Data;
   if (Moved <> '') and DirExists(Moved) then
     Shown := Moved;
-  if MsgBox('Also delete your Android images, instances and profiles?' + #13#10 + #13#10 +
+  if MsgBox('同时删除你的 Android 镜像、实例和档案吗？' + #13#10 + #13#10 +
             Shown + #13#10 + #13#10 +
-            'Choose No to keep them for a later reinstall.',
+            '选择“否”可以保留它们，以后重新安装时继续使用。',
             mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
   begin
     if Moved <> '' then

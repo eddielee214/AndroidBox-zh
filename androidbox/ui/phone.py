@@ -25,15 +25,15 @@ PINCH_TOUCHES = (7, 8)
 TILT_DEGREES = 25.0
 TILT_STEP = 0.25
 TILT_INTERVAL = 0.016
-DIRECTION_NAMES = ["up", "left", "down", "right"]
+DIRECTION_NAMES = ["上", "左", "下", "右"]
 HINTS = {
-    None: "Click to place a key. Drag to move, right-click to remove, scroll to resize.",
-    "aim": "Press the key that turns shooting mode on and off. Scroll to change sensitivity.",
-    "look": "Press the key to hold while looking around. Scroll to change sensitivity.",
-    "turbo": "Press the key to hold for rapid taps",
-    "toggle": "Press the key that holds this spot down until you press it again",
-    "macro": "Press the key that plays the macro, and move the chip where you want it",
-    "swipe": "Press the key for this swipe, and drag the arrow's tip to aim it",
+    None: "点击放置按键。拖动可移动，右键删除，滚轮调整大小。",
+    "aim": "按下用来开关射击模式的键。滚动滚轮调整灵敏度。",
+    "look": "按下环视时要按住的键。滚动滚轮调整灵敏度。",
+    "turbo": "按下按住即连点的键",
+    "toggle": "按下按一次按住、再按一次松开的键",
+    "macro": "按下播放宏的键，再把标签移到你想要的位置",
+    "swipe": "按下这次滑动对应的键，再拖动箭头尖端调整方向",
 }
 
 ANDROID_KEYS = {
@@ -214,20 +214,20 @@ class EditBar(QFrame):
         styled(self.hint, lambda hint: hint.setStyleSheet(f"color: {COLORS['text']}; background: transparent;"))
         self.hint.setMinimumWidth(300)
         layout.addWidget(self.hint)
-        add = button("Add control", kind="secondary")
+        add = button("添加按键", kind="secondary")
         menu = QMenu(add)
-        for text, action in (("Joystick", phone.add_joystick), ("Aim (shooter mode)", phone.add_aim),
-                             ("Look (hold to aim)", phone.add_look), ("Fire", phone.add_fire),
-                             ("Scope", phone.add_scope), ("Skill (MOBA cast)", phone.add_skill),
-                             ("Turbo tap", phone.add_turbo), ("Hold (sprint, auto-run)", phone.add_toggle),
-                             ("Swipe", phone.add_swipe), ("Tilt (steer the device)", phone.add_tilt)):
+        for text, action in (("摇杆", phone.add_joystick), ("瞄准(射击模式)", phone.add_aim),
+                             ("环视(按住瞄准)", phone.add_look), ("开火", phone.add_fire),
+                             ("开镜", phone.add_scope), ("技能(MOBA 施法)", phone.add_skill),
+                             ("连点", phone.add_turbo), ("长按(冲刺、自动跑)", phone.add_toggle),
+                             ("滑动", phone.add_swipe), ("重力感应(倾斜设备)", phone.add_tilt)):
             menu.addAction(text, action)
-        self.macro_menu = menu.addMenu("Run a macro")
+        self.macro_menu = menu.addMenu("运行宏")
         self.macro_menu.aboutToShow.connect(lambda: self.fill_macros(phone))
         add.setMenu(menu)
         layout.addWidget(add)
-        layout.addWidget(button("Clear", phone.clear_controls, kind="secondary"))
-        layout.addWidget(button("Done", phone.finish_editing))
+        layout.addWidget(button("清空", phone.clear_controls, kind="secondary"))
+        layout.addWidget(button("完成", phone.finish_editing))
         self.hide()
 
     def fill_macros(self, phone):
@@ -236,7 +236,7 @@ class EditBar(QFrame):
         for macro in saved:
             self.macro_menu.addAction(macro["name"], lambda name=macro["name"]: phone.add_macro(name))
         if not saved:
-            self.macro_menu.addAction("No macros yet. Record one first").setEnabled(False)
+            self.macro_menu.addAction("还没有宏，请先录制一个").setEnabled(False)
 
 
 class PhoneView(QWidget):
@@ -603,8 +603,7 @@ class PhoneView(QWidget):
         QCursor.setPos(self.lock_point)
         if quiet:
             return
-        self.host.toast(f"Shooting mode: move the mouse to aim. Press {self.engine.aim_control().key} to "
-                        "get your cursor back")
+        self.host.toast(f"射击模式：移动鼠标瞄准。按 {self.engine.aim_control().key} 找回鼠标指针")
 
     def stop_shooting(self):
         if not self.shooting:
@@ -821,10 +820,10 @@ class PhoneView(QWidget):
 
     def start_editing(self):
         if not self.controller or not self.controller.on:
-            self.host.toast("Start Android and open a game first")
+            self.host.toast("请先启动 Android 并打开一个游戏")
             return
         if not self.package:
-            self.host.toast("Open the game you want to set up first")
+            self.host.toast("请先打开要设置的游戏")
             return
         self.release_input()
         self.editing = True
@@ -853,9 +852,9 @@ class PhoneView(QWidget):
         self.bind_step = 0
         kind = self.controls[index].kind if index is not None else None
         if kind in keymap.FOUR_KEYS:
-            hint = f"Press the key for {DIRECTION_NAMES[self.bind_step]}"
+            hint = f"按下“{DIRECTION_NAMES[self.bind_step]}”方向的键"
         else:
-            hint = HINTS.get(kind, "Press a key or controller button for this spot")
+            hint = HINTS.get(kind, "为这个位置按一个键或手柄按钮")
         self.edit_bar.hint.setText(hint)
         self.place_edit_bar()
         self.update()
@@ -909,7 +908,7 @@ class PhoneView(QWidget):
         if control.kind in keymap.FOUR_KEYS:
             control.keys[self.bind_step] = name
             self.bind_step = (self.bind_step + 1) % 4
-            self.edit_bar.hint.setText(f"Press the key for {DIRECTION_NAMES[self.bind_step]}")
+            self.edit_bar.hint.setText(f"按下“{DIRECTION_NAMES[self.bind_step]}”方向的键")
         else:
             control.key = name
         self.save_controls()
@@ -918,7 +917,7 @@ class PhoneView(QWidget):
     def resize_control(self, control, steps):
         if control.kind in ("aim", "look", "tilt"):
             control.speed = round(min(4.0, max(0.2, control.speed + steps * 0.1)), 2)
-            self.host.toast(f"{'Tilt' if control.kind == 'tilt' else 'Aim'} sensitivity {control.speed:.1f}")
+            self.host.toast(f"{'重力感应' if control.kind == 'tilt' else '瞄准'}灵敏度 {control.speed:.1f}")
         else:
             control.size = min(0.3, max(0.04, control.size + steps * 0.01))
         self.save_controls()

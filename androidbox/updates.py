@@ -4,16 +4,16 @@ import re
 import urllib.request
 from dataclasses import dataclass
 
-from . import REPOSITORY, VERSION, paths
+from . import UPDATES_REPOSITORY, VERSION, paths
 
-RELEASES = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
+RELEASES = f"https://api.github.com/repos/{UPDATES_REPOSITORY}/releases/latest"
 # Only an installer that GitHub itself serves from this project's releases is ever downloaded (GitHub's
 # spelling of the repository name can differ in case from ours, so the prefix is compared without case)
-DOWNLOADS = f"https://github.com/{REPOSITORY}/releases/download/"
+DOWNLOADS = f"https://github.com/{UPDATES_REPOSITORY}/releases/download/"
 INSTALLER = re.compile(r"^Androidbox-Setup-\d+(\.\d+)*\.exe$")
 NOTES_LIMIT = 600
 # The first paragraph of every release page tells people on an old copy how to download; the app already does that
-PAGE_INSTRUCTIONS = "Press Download"
+PAGE_INSTRUCTIONS = "点“下载”"
 CHUNK = 1 << 18
 
 
@@ -109,7 +109,7 @@ def download(release, progress):
             progress(done, release.size)
     if done != release.size or digest.hexdigest() != release.sha256:
         partial.unlink(missing_ok=True)
-        raise RuntimeError("The download didn't match what GitHub published, so it was thrown away")
+        raise RuntimeError("下载的文件和 GitHub 发布的不一致，已丢弃")
     file = folder() / release.name
     partial.replace(file)
     return file

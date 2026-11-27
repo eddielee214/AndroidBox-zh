@@ -34,13 +34,13 @@ def file_stamp(name):
 
 def volume_text(state):
     if not state or state["level"] is None:
-        return "Volume unknown"
+        return "音量未知"
     level = f"{state['level']}/{state['max']}" if state["max"] else str(state["level"])
-    return f"Volume {level}, muted" if state["muted"] else f"Volume {level}"
+    return f"音量 {level}，已静音" if state["muted"] else f"音量 {level}"
 
 
 def plural(count, word):
-    return f"{count} {word}" if count == 1 else f"{count} {word}s"
+    return f"{count} {word}"
 
 
 class Controller(QObject):
@@ -164,7 +164,7 @@ class Controller(QObject):
             return
         self.measure(sample)
         if phase == "stuck":
-            self.notify.emit(f"{self.instance.name}: Quick Boot stalled, doing a full restart", "text")
+            self.notify.emit(f"{self.instance.name}：快速启动卡住了，正在完整重启", "text")
             self.stop(then=lambda: self.start(fresh=True))
             return
         ready = phase == "on" and self.phase != "on"
@@ -218,7 +218,7 @@ class Controller(QObject):
             return
         self.relaunched = now
         package = self.instance.keep_running
-        self.notify.emit(f"{self.instance.name}: {package} had stopped, opening it again", "text")
+        self.notify.emit(f"{self.instance.name}：{package} 已停止，正在重新打开", "text")
         background(lambda: self.emulator.launch(package))
 
     def attach(self, token):
@@ -337,10 +337,10 @@ class Controller(QObject):
             self.pending.extend(files)
             if self.state in ("off", "crashed"):
                 self.start()
-            self.notify.emit(f"{plural(len(self.pending), 'file')} will be added once Android is ready", "text")
+            self.notify.emit(f"{plural(len(self.pending), '个文件')}将在 Android 就绪后添加", "text")
             return
         first = Path(files[0]).name
-        self.notify.emit(f"Adding {first}…" if len(files) == 1 else f"Adding {len(files)} files…", "text")
+        self.notify.emit(f"正在添加 {first}…" if len(files) == 1 else f"正在添加 {len(files)} 个文件…", "text")
 
         def work():
             results = []
@@ -348,11 +348,11 @@ class Controller(QObject):
                 name = Path(file).name
                 prefix = f"({index}/{len(files)}) " if len(files) > 1 else ""
                 if emulator.is_app_package(file):
-                    self.notify.emit(f"{prefix}Installing {name}…", "text")
+                    self.notify.emit(f"{prefix}正在安装 {name}…", "text")
                     ok, reason = self.emulator.install(file)
                 else:
                     def report(done, total, name=name, prefix=prefix):
-                        self.notify.emit(f"{prefix}Copying {name} · {done * 100 // total}%", "text")
+                        self.notify.emit(f"{prefix}正在复制 {name} · {done * 100 // total}%", "text")
 
                     ok, reason = self.emulator.push(file, report)
                 results.append((Path(file).name, emulator.is_app_package(file), ok, reason))
@@ -367,14 +367,14 @@ class Controller(QObject):
         if apps:
             self.apps = None
         for name, reason in failed:
-            self.notify.emit(f"Couldn't add {name}: {reason}", "bad")
+            self.notify.emit(f"无法添加 {name}：{reason}", "bad")
         done = []
         if apps:
-            done.append(f"installed {plural(apps, 'app')}")
+            done.append(f"已安装 {plural(apps, '个应用')}")
         if files:
-            done.append(f"copied {plural(files, 'file')} to Downloads")
+            done.append(f"已复制 {plural(files, '个文件')}到 Download 文件夹")
         if done:
-            self.notify.emit(" and ".join(done).capitalize(), "good")
+            self.notify.emit("，".join(done), "good")
 
     def key(self, name):
         if self.bridge:
@@ -397,7 +397,7 @@ class Controller(QObject):
         if self.bridge:
             bridge = self.bridge
             background(lambda: bridge.locate(latitude, longitude),
-                       lambda _: self.notify.emit(f"Location set to {latitude:.4f}, {longitude:.4f}", "good"))
+                       lambda _: self.notify.emit(f"位置已设为 {latitude:.4f}, {longitude:.4f}", "good"))
 
     def screenshot(self):
         if not self.bridge:
@@ -409,7 +409,7 @@ class Controller(QObject):
             file.write_bytes(bridge.screenshot())
             return file
 
-        background(work, lambda file: self.notify.emit(f"Screenshot saved to {saved_in(file)}", "good"))
+        background(work, lambda file: self.notify.emit(f"截图已保存到 {saved_in(file)}", "good"))
 
     def toggle_video(self):
         if self.recording_video:
@@ -430,12 +430,12 @@ class Controller(QObject):
             if ok:
                 self.video_timer.start(RECORDING_LIMIT * 1000)
                 if self.video_part == 1:
-                    self.notify.emit("Recording the screen. Click record again to stop", "text")
+                    self.notify.emit("正在录屏，再点一次录制按钮停止", "text")
             else:
                 self.video = None
                 self.video_part = 0
                 self.changed.emit()
-                self.notify.emit("Couldn't start recording", "bad")
+                self.notify.emit("无法开始录屏", "bad")
 
         background(self.emulator.start_recording, started, lambda _: started(False))
 
@@ -450,11 +450,11 @@ class Controller(QObject):
 
         def saved(ok):
             if not ok:
-                self.notify.emit("The recording couldn't be saved", "bad")
+                self.notify.emit("录屏无法保存", "bad")
             elif parts > 1:
-                self.notify.emit(f"Recording saved to {saved_in(file.parent)} in {parts} parts", "good")
+                self.notify.emit(f"录屏已分 {parts} 段保存到 {saved_in(file.parent)}", "good")
             else:
-                self.notify.emit(f"Recording saved to {saved_in(file)}", "good")
+                self.notify.emit(f"录屏已保存到 {saved_in(file)}", "good")
 
         background(lambda: self.emulator.stop_recording(file), saved, lambda _: saved(False))
 
@@ -484,7 +484,7 @@ class Controller(QObject):
         if macro:
             self.toggle_macro_playback(macro)
         else:
-            self.notify.emit(f"The macro {name} isn't in this profile", "bad")
+            self.notify.emit(f"宏 {name} 不在这个档案里", "bad")
 
     def toggle_macro_playback(self, macro):
         if self.playing == macro["name"]:
@@ -505,26 +505,25 @@ class Controller(QObject):
         if self.bridge.recording is None:
             self.stop_macro()
             self.bridge.recording = []
-            self.notify.emit("Recording a macro. Use Android, then click the macro button again", "text")
+            self.notify.emit("正在录制宏。操作 Android，完成后再点一次宏按钮", "text")
         else:
             recording, self.bridge.recording = self.bridge.recording, None
             macro = macros.save(macros.next_name(), recording, (self.instance.width, self.instance.height))
             if macro:
-                self.notify.emit(f"Saved {macro['name']} ({macro['duration']:.1f}s)", "good")
+                self.notify.emit(f"已保存 {macro['name']}({macro['duration']:.1f} 秒)", "good")
             else:
-                self.notify.emit("Nothing was recorded", "text")
+                self.notify.emit("什么都没录到", "text")
             self.macros_changed.emit()
         self.changed.emit()
 
     def play_macro(self, macro, loops=None):
         loops = macro.get("loops", 1) if loops is None else loops
         if not self.bridge:
-            self.notify.emit("Start Android to play macros", "text")
+            self.notify.emit("启动 Android 才能播放宏", "text")
             return
         display = macro.get("display")
         if display and list(display) != [self.instance.width, self.instance.height]:
-            self.notify.emit(f"{macro['name']} was recorded on a {display[0]}×{display[1]} display, so it only "
-                             "plays on an instance with the same one", "bad")
+            self.notify.emit(f"{macro['name']} 是在 {display[0]}×{display[1]} 的显示尺寸上录制的，只能在显示尺寸相同的实例上播放", "bad")
             return
         self.stop_macro()
         self.playing = macro["name"]

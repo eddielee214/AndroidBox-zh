@@ -5,7 +5,7 @@ import base64
 GRID = 16
 STILL_GRID = 24
 WHOLE_SCREEN = (0.0, 0.0, 1.0, 1.0)
-TOLERANCES = ((0.04, "Strict"), (0.08, "Normal"), (0.16, "Loose"))
+TOLERANCES = ((0.04, "严格"), (0.08, "一般"), (0.16, "宽松"))
 
 
 def depth_of(frame, width, height):

@@ -15,7 +15,7 @@ RUN_NAME = "Androidbox"
 OLD_RUN_NAME = "DroidCore"
 RESERVED_MEMORY = 4096
 # What opens Androidbox at sign-in is called by this name in the settings, and a shortcut file ends like this
-SIGN_IN_NAME = "Windows" if native.WINDOWS else "your desktop"
+SIGN_IN_NAME = "Windows" if native.WINDOWS else "桌面环境"
 SHORTCUT_SUFFIX = ".lnk" if native.WINDOWS else ".desktop"
 AUTOSTART_FILE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "autostart" / "androidbox.desktop"
 
@@ -109,7 +109,7 @@ def start_with_windows(enabled):
     if not native.WINDOWS:
         if enabled:
             paths.write_text(AUTOSTART_FILE, desktop_entry("Androidbox", command("--background"),
-                                                          "Android on your PC", "X-GNOME-Autostart-enabled=true\n"),
+                                                          "在电脑上运行 Android", "X-GNOME-Autostart-enabled=true\n"),
                              encoding="utf-8")
         else:
             AUTOSTART_FILE.unlink(missing_ok=True)
@@ -143,7 +143,7 @@ def shortcut(file, arguments, description):
     result = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True,
                             text=True, env={**os.environ, **settings}, creationflags=native.NO_WINDOW)
     if result.returncode:
-        raise OSError(result.stderr.strip() or "Windows couldn't create the shortcut")
+        raise OSError(result.stderr.strip() or "Windows 无法创建快捷方式")
 
 
 def after_exit(script, settings, patience=120):
@@ -191,7 +191,7 @@ def install_update(installer, relaunch=None):
     Windows asks permission when Androidbox is in Program Files. If that's refused, or the install fails, the
     copy that was already there starts again, and the update is offered next time."""
     if not native.WINDOWS:
-        raise OSError("Androidbox updates itself only on Windows")
+        raise OSError("Androidbox 只能在 Windows 上自动更新")
     target, prefix = relaunch or launcher()
     install = ("Start-Process -FilePath $env:UPDATE_INSTALLER -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART' "
                "-Wait -ErrorAction SilentlyContinue; ")

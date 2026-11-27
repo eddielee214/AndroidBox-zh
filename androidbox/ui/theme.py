@@ -55,7 +55,7 @@ GLITCH = {
 }
 
 THEMES = {"classic": CLASSIC, "glitch": GLITCH}
-NAMES = [("Classic", "classic"), ("Glitch (wolklaw.dev)", "glitch")]
+NAMES = [("经典", "classic"), ("故障风 (wolklaw.dev)", "glitch")]
 CONFETTI = {"classic": ["#3ddc84", "#e8b64c", "#f2766f", "#6ea8fe", "#c792ea", "#5ae497", "#f5f6f7"],
             "glitch": ["#9be8b8", "#f4c95d", "#ff2e88", "#22d8ff", "#b9a6ff", "#ff9ebb", "#f1efff"]}
 
@@ -133,9 +133,16 @@ class Fonts:
         def pick(*names):
             return next((name for name in names if name in available), names[-1])
 
-        cls.text = pick("Inter", "Segoe UI Variable Text", "Segoe UI") if glitched() else             pick("Segoe UI Variable Text", "Segoe UI")
+        # Chinese text: Segoe UI has no CJK glyphs, so the classic theme uses Microsoft YaHei UI, which carries both
+        # Latin and Chinese and ships with every Chinese-capable Windows. Glitch keeps its Latin display fonts and
+        # Qt falls back to YaHei for the Chinese characters
+        yahei = "Microsoft YaHei UI" in available
+        cls.text = pick("Inter", "Segoe UI Variable Text", "Segoe UI") if glitched() else \
+            pick("Microsoft YaHei UI", "Segoe UI Variable Text", "Segoe UI")
         cls.strong = pick("Chakra Petch SemiBold", "Chakra Petch", "Bahnschrift SemiBold", "Bahnschrift",
-                          "Segoe UI Semibold", "Segoe UI") if glitched() else pick("Segoe UI Semibold", "Segoe UI")
+                          "Segoe UI Semibold", "Segoe UI") if glitched() else \
+            ("Microsoft YaHei UI" if yahei else pick("Segoe UI Semibold", "Segoe UI"))
+        cls.strong_weight = "font-weight: 600;" if cls.strong == "Microsoft YaHei UI" else ""
         cls.icons = pick("Segoe Fluent Icons", "Segoe MDL2 Assets")
 
     @classmethod
@@ -147,7 +154,8 @@ class Fonts:
                 cls.icons = "Androidbox Icons"
         available = set(QFontDatabase.families())
         system = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont).family()
-        names = ("Inter", "Noto Sans", "Cantarell", "Open Sans", "DejaVu Sans")
+        names = ("Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Inter", "Noto Sans", "Cantarell",
+                 "Open Sans", "DejaVu Sans")
         cls.text = next((name for name in names if name in available), system)
         heading = next((name for name in ("Chakra Petch SemiBold", "Chakra Petch") if name in available), None)             if glitched() else None
         cls.strong = heading or cls.text

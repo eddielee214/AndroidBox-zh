@@ -9,15 +9,15 @@ ALWAYS_ON = {"fullscreen", "popout", "game", "more", "inspector"}
 # The rest of the tools, in the More menu: label, host method, the state it shows (if it is a switch), and
 # whether it needs a running Android
 MORE = [
-    ("Volume up", "volume_up", None, True), ("Volume down", "volume_down", None, True), None,
-    ("Install apps…", "choose_apps", None, False), ("Add files to Downloads…", "choose_files", None, False),
-    ("Save files from Android to your PC…", "pull_files", None, True), None,
-    ("Set location…", "choose_location", None, True), ("Shake", "shake", None, True), None,
-    ("Eco mode: lower FPS and CPU use", "toggle_eco", "eco", False),
-    ("Sync input to every running instance", "toggle_sync", "sync", False),
-    ("Mute this instance: media and notifications", "toggle_mute", "mute", True),
-    ("Keep Androidbox on top of other windows", "toggle_pin", "pin", False), None,
-    ("Search everything…    Ctrl+K", "open_palette", None, False),
+    ("音量 +", "volume_up", None, True), ("音量 -", "volume_down", None, True), None,
+    ("安装应用…", "choose_apps", None, False), ("添加文件到 Download 文件夹…", "choose_files", None, False),
+    ("把 Android 里的文件保存到电脑…", "pull_files", None, True), None,
+    ("设置位置…", "choose_location", None, True), ("摇一摇", "shake", None, True), None,
+    ("节能模式：降低帧率和 CPU 占用", "toggle_eco", "eco", False),
+    ("把输入同步到所有正在运行的实例", "toggle_sync", "sync", False),
+    ("静音这个实例：媒体和通知", "toggle_mute", "mute", True),
+    ("让 Androidbox 窗口置顶", "toggle_pin", "pin", False), None,
+    ("搜索全部…    Ctrl+K", "open_palette", None, False),
 ]
 
 
@@ -33,19 +33,19 @@ class ToolRail(QWidget):
         self.states = {}
         self.volume = None
         groups = [
-            [("back", "Back", lambda: host.send_key("GoBack")),
-             ("home", "Home", lambda: host.send_key("GoHome")),
-             ("recents", "Recent apps", lambda: host.send_key("AppSwitch"))],
-            [("rotate", "Rotate  (Ctrl+Shift+O)", host.rotate),
-             ("fullscreen", "Full screen  (F11)", host.toggle_fullscreen),
-             ("popout", "Open in its own window  (Ctrl+Shift+W)", host.toggle_popout, True)],
-            [("game", "Game controls on/off  (Ctrl+Shift+K)", host.toggle_game_controls, True),
-             ("keyboard", "Edit game controls  (Ctrl+Shift+E)", host.edit_controls, True),
-             ("macro", "Record a macro  (Ctrl+Shift+M)", host.toggle_macro, True)],
-            [("camera", "Screenshot  (Ctrl+Shift+S)", host.screenshot),
-             ("record", "Record the screen  (Ctrl+Shift+R)", host.toggle_video, True)],
-            [("info", "Inspector: saved states, automation, network  (Ctrl+I)", host.toggle_inspector, True),
-             ("more", "More tools", self.show_more)],
+            [("back", "返回", lambda: host.send_key("GoBack")),
+             ("home", "主页", lambda: host.send_key("GoHome")),
+             ("recents", "最近任务", lambda: host.send_key("AppSwitch"))],
+            [("rotate", "旋转  (Ctrl+Shift+O)", host.rotate),
+             ("fullscreen", "全屏  (F11)", host.toggle_fullscreen),
+             ("popout", "在独立窗口中打开  (Ctrl+Shift+W)", host.toggle_popout, True)],
+            [("game", "开关游戏键位  (Ctrl+Shift+K)", host.toggle_game_controls, True),
+             ("keyboard", "编辑游戏键位  (Ctrl+Shift+E)", host.edit_controls, True),
+             ("macro", "录制宏  (Ctrl+Shift+M)", host.toggle_macro, True)],
+            [("camera", "截图  (Ctrl+Shift+S)", host.screenshot),
+             ("record", "录屏  (Ctrl+Shift+R)", host.toggle_video, True)],
+            [("info", "检查器：存档、自动化、网络  (Ctrl+I)", host.toggle_inspector, True),
+             ("more", "更多工具", self.show_more)],
         ]
         column = QWidget()
         layout = QHBoxLayout(column) if horizontal else QVBoxLayout(column)
@@ -114,8 +114,8 @@ class ToolRail(QWidget):
             if name in self.buttons:
                 self.buttons[name].setChecked(checked)
         self.buttons["record"].setText(ICONS["stop"] if self.states["record"] else ICONS["record"])
-        self.buttons["popout"].setToolTip("Put back in the main window  (Ctrl+Shift+W)" if self.host.popped
-                                          else "Open in its own window  (Ctrl+Shift+W)")
+        self.buttons["popout"].setToolTip("放回主窗口  (Ctrl+Shift+W)" if self.host.popped
+                                          else "在独立窗口中打开  (Ctrl+Shift+W)")
 
     def more_menu(self):
         menu = QMenu(self)

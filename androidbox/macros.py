@@ -8,15 +8,15 @@ from . import profiles, vision
 from .proto import emulator_controller_pb2 as pb
 
 SPEEDS = (0.5, 1.0, 2.0, 4.0)
-LOOPS = ((1, "Once"), (2, "2 times"), (5, "5 times"), (10, "10 times"), (25, "25 times"), (50, "50 times"),
-         (100, "100 times"), (0, "Until I stop it"))
+LOOPS = ((1, "一次"), (2, "2 次"), (5, "5 次"), (10, "10 次"), (25, "25 次"), (50, "50 次"),
+         (100, "100 次"), (0, "直到我停止"))
 GAPS = (0.0, 0.3, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0)
 TAP_SECONDS = 0.35
 TAP_TRAVEL = 40
 POLL = 0.3
 LOOK_WIDTH = 160
 STILL_LIMIT = 0.012
-TIMEOUTS = ((10, "10 seconds"), (30, "30 seconds"), (60, "1 minute"), (300, "5 minutes"), (0, "No limit"))
+TIMEOUTS = ((10, "10 秒"), (30, "30 秒"), (60, "1 分钟"), (300, "5 分钟"), (0, "不限时"))
 HOLDS = (0.5, 1.0, 2.0, 3.0)
 REPEATS = (5, 10, 25, 50, 100)
 AREA_KINDS = ("area", "if", "until")
@@ -54,7 +54,7 @@ def load():
 
 def next_name():
     taken = {macro["name"] for macro in load()}
-    return next(f"Macro {n}" for n in range(1, 1000) if f"Macro {n}" not in taken)
+    return next(f"宏 {n}" for n in range(1, 1000) if f"宏 {n}" not in taken)
 
 
 def write(macro):
@@ -83,7 +83,7 @@ def update(current, **changes):
     if "name" in changes:
         changes["name"] = re.sub(r'[\\/:*?"<>|]', "", changes["name"]).strip() or current
         if changes["name"] != current and file(changes["name"]).exists():
-            raise ValueError(f"A macro called {changes['name']} already exists")
+            raise ValueError(f"已经有一个叫 {changes['name']} 的宏了")
     macro.update(changes)
     write(macro)
     if macro["name"] != current:
@@ -152,36 +152,36 @@ def actions(macro):
 def describe_step(step):
     kind = step.get("wait")
     if kind == "if":
-        return "If the marked area looks the same, do the steps up to End if"
+        return "如果框选区域看起来一样，就执行到“结束如果”为止的步骤"
     if kind == "end":
-        return "End if"
+        return "结束如果"
     if kind == "repeat":
-        return "Repeat the steps up to Until"
+        return "重复执行到“直到”为止的步骤"
     if kind == "until":
-        return f"Until the marked area looks the same (at most {step.get('max', 50)} times)"
-    limit = f"up to {step['timeout']:g} s" if step.get("timeout") else "no time limit"
+        return f"直到框选区域看起来一样(最多 {step.get('max', 50)} 次)"
+    limit = f"最多 {step['timeout']:g} 秒" if step.get("timeout") else "不限时"
     if kind == "find":
-        return f"Tap the marked picture when it shows up ({limit})"
+        return f"框选的图片出现时点击它({limit})"
     if kind == "still":
-        return f"Wait until the screen stops changing for {step.get('hold', 1.0):g} s ({limit})"
-    return f"Wait until the marked area looks the same ({limit})"
+        return f"等到画面静止 {step.get('hold', 1.0):g} 秒({limit})"
+    return f"等到框选区域看起来一样({limit})"
 
 
 def describe(action):
     if "step" in action:
         return describe_step(action["step"])
     if "key" in action:
-        return f"Key {action['key'] or '?'}"
+        return f"按键 {action['key'] or '?'}"
     if "points" not in action:
-        return "Other input"
+        return "其他输入"
     points = action["points"]
     (x1, y1), (x2, y2) = points[0], points[-1]
     seconds = action["end"] - action["start"]
     if max(abs(x2 - x1), abs(y2 - y1)) > TAP_TRAVEL:
-        return f"Swipe from {x1}, {y1} to {x2}, {y2} in {seconds:.1f}s"
+        return f"从 {x1}, {y1} 滑动到 {x2}, {y2}，用时 {seconds:.1f} 秒"
     if seconds >= TAP_SECONDS:
-        return f"Hold at {x1}, {y1} for {seconds:.1f}s"
-    return f"Tap at {x1}, {y1}"
+        return f"在 {x1}, {y1} 长按 {seconds:.1f} 秒"
+    return f"点击 {x1}, {y1}"
 
 
 def new_step(kind, region=None, reference=None, tolerance=0.08, timeout=30, hold=1.0, then="stop", repeats=50,
@@ -433,7 +433,7 @@ class Player:
                     result = wait_for(self.bridge, self.display, payload, self.stopped)
                     delay += time.monotonic() - before
                     if result is False and payload.get("then", "stop") == "stop":
-                        self.note(f"Macro stopped: {describe_step(payload).lower()} didn't happen in time")
+                        self.note(f"宏已停止：{describe_step(payload)}没有按时出现")
                         self.stopped.set()
                 elif kind == "find":
                     before = time.monotonic()
@@ -442,7 +442,7 @@ class Player:
                     if point:
                         tap(self.bridge, payload.get("display") or self.display, point, self.stopped)
                     elif point is False and payload.get("then", "stop") == "stop":
-                        self.note(f"Macro stopped: {describe_step(payload).lower()} didn't happen in time")
+                        self.note(f"宏已停止：{describe_step(payload)}没有按时出现")
                         self.stopped.set()
                 elif kind == "if" and index - 1 in pairs and not matches(self.bridge, self.display, payload):
                     end = pairs[index - 1]
@@ -452,8 +452,7 @@ class Player:
                     count = repeated[index - 1] = repeated.get(index - 1, 0) + 1
                     if count >= payload.get("max", 50):
                         if payload.get("then", "stop") == "stop":
-                            self.note(f"Macro stopped: repeated {count} times and the marked area never "
-                                      "looked the same")
+                            self.note(f"宏已停止：重复了 {count} 次，框选区域始终没有变成一样")
                             self.stopped.set()
                         continue
                     if self.stopped.wait(POLL):

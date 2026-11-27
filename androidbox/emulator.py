@@ -55,7 +55,7 @@ def run(args, timeout=30):
         result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=environment(),
                                 encoding="utf-8", errors="replace", **native.quiet_options())
     except subprocess.TimeoutExpired:
-        return -1, f"No answer after {timeout} seconds"
+        return -1, f"{timeout} 秒后仍没有响应"
     return result.returncode, (result.stdout + result.stderr).strip()
 
 
@@ -339,7 +339,7 @@ class Emulator:
                 bundle.extractall(folder)
             apks = sorted(str(apk) for apk in Path(folder).rglob("*.apk"))
             if not apks:
-                return False, "No APK files inside this package"
+                return False, "这个安装包里没有 APK 文件"
             code, output = self.adb("install-multiple", "-r", *apks, timeout=900)
             if code != 0 or "Success" not in output:
                 return False, last_line(output)
@@ -364,7 +364,7 @@ class Emulator:
         while process.poll() is None:
             if time.monotonic() > deadline:
                 process.kill()
-                return False, "The copy took too long and was stopped"
+                return False, "复制耗时太久，已停止"
             if progress and size:
                 done = self.remote_size(target)
                 if done is not None:
@@ -375,7 +375,7 @@ class Emulator:
             return False, last_line(output)
         # adb can report success for a copy that stopped short, so the size on the device has to match
         if size and self.remote_size(target) != size:
-            return False, "The file arrived incomplete"
+            return False, "文件传输不完整"
         return True, ""
 
     def push(self, file, progress=None, attempts=3):
