@@ -47,7 +47,7 @@ class Updates(unittest.TestCase):
 
 class ReleaseNotes(unittest.TestCase):
     def test_page_instructions_are_left_out_of_the_app(self):
-        body = "Press Download, then open the installer. Settings are kept.\n\n- One\n- Two"
+        body = "点“下载”，然后打开安装程序。设置会保留。\n\n- One\n- Two"
         self.assertEqual(updates.tidy_notes(body), "- One\n- Two")
 
     def test_notes_without_instructions_are_kept(self):
@@ -166,12 +166,12 @@ class AppsPage(unittest.TestCase):
         def texts():
             return [label.text() for label in page.findChildren(QLabel) if label.isVisible()]
 
-        self.assertIn("Installed · 1 of 2", texts())
+        self.assertIn("已安装 · 2 个中的 1 个", texts())
         self.assertNotIn("No apps match that search.", texts())
         page.findChild(QLineEdit).setText("nothing like this")
         self.assertIn("No apps match that search.", texts())
         page.findChild(QLineEdit).setText("")
-        self.assertIn("Installed · 2", texts())
+        self.assertIn("已安装 · 2", texts())
         self.assertNotIn("No apps match that search.", texts())
         app.processEvents()
 
@@ -308,7 +308,7 @@ class MacroEditing(unittest.TestCase):
         found = macros.actions(macro)
         self.assertEqual(len(found), 3)
         self.assertIn("step", found[1])
-        self.assertEqual([found[0]["label"].split()[0], found[2]["label"].split()[0]], ["Tap", "Tap"])
+        self.assertEqual([found[0]["label"].split()[0], found[2]["label"].split()[0]], ["点击", "点击"])
         self.assertEqual(found[2]["wait"], 0.29)
 
     def test_a_step_at_the_start_comes_first(self):
@@ -318,11 +318,11 @@ class MacroEditing(unittest.TestCase):
     def test_removing_a_step_leaves_the_taps_alone(self):
         macro = macros.add_step(two_tap_macro(), 0, macros.new_step("still"))
         macro = macros.remove_action(macro, 1)
-        self.assertEqual([action["label"].split()[0] for action in macros.actions(macro)], ["Tap", "Tap"])
+        self.assertEqual([action["label"].split()[0] for action in macros.actions(macro)], ["点击", "点击"])
         self.assertEqual(len(macro["events"]), 4)
 
     def test_describe_says_what_the_step_waits_for(self):
-        self.assertIn("stops changing", macros.describe_step(macros.new_step("still")))
+        self.assertIn("画面静止", macros.describe_step(macros.new_step("still")))
         self.assertIn("no time limit", macros.describe_step(macros.new_step("still", timeout=0)))
 
 
@@ -349,7 +349,7 @@ class PlayerWithSteps(unittest.TestCase):
         notes = self.play(screen, self.step_macro())
         self.assertEqual(len(screen.sent), 2)
         self.assertEqual(len(notes), 1)
-        self.assertIn("didn't happen in time", notes[0])
+        self.assertIn("超时未完成", notes[0])
 
     def test_carry_on_anyway_plays_everything(self):
         screen = FakeScreen(solid((0, 0, 0)))
@@ -431,7 +431,7 @@ class Blocks(unittest.TestCase):
         notes = self.play(screen, macro)
         self.assertEqual(len(screen.sent), 2 + 2 * 2)
         self.assertEqual(len(notes), 1)
-        self.assertIn("repeated 2 times", notes[0])
+        self.assertIn("重复了 2 次", notes[0])
 
     def test_repeat_can_carry_on_after_its_limit(self):
         macro = macros.add_steps(three_tap_macro(), 0,
@@ -526,7 +526,7 @@ class FindSteps(unittest.TestCase):
         notes = self.play(screen, self.macro_with(self.find_step(timeout=0.15)))
         self.assertEqual(screen.touches, [])
         self.assertEqual(len(screen.sent), 2)
-        self.assertIn("didn't happen in time", notes[0])
+        self.assertIn("超时未完成", notes[0])
 
     def test_can_carry_on_without_tapping(self):
         screen = FakeScreen(EMPTY)
@@ -728,7 +728,7 @@ class Regressions(unittest.TestCase):
         from androidbox import diagnostics
         log = "ok\n  E AndroidRuntime: FATAL EXCEPTION: main\nI ActivityManager: ANR in com.game\nfine"
         found = diagnostics.findings(log)
-        self.assertEqual([title for title, _, _ in found], ["App crash", "App not responding"])
+        self.assertEqual([title for title, _, _ in found], ["应用崩溃", "应用无响应"])
         self.assertEqual(found[0][2], ["E AndroidRuntime: FATAL EXCEPTION: main"])
 
     def test_android_4_1_gets_an_sd_card_and_newer_versions_do_not(self):
@@ -1173,7 +1173,7 @@ class GameList(unittest.TestCase):
         package = "com.example.game"
         controls = [{"kind": "joystick", "x": 0.14, "y": 0.68, "keys": ["W", "A", "S", "D"]},
                     {"kind": "tap", "x": 0.88, "y": 0.66, "key": "Space"}]
-        self.assertEqual(gamelist.apply(self.entry(fps=60, controls=controls)), ["frame rate", "controls"])
+        self.assertEqual(gamelist.apply(self.entry(fps=60, controls=controls)), ["帧率", "键位"])
         self.assertEqual(profiles.game(package)["fps"], 60)
         self.assertEqual([control.kind for control in keymap.load(package)], ["joystick", "tap"])
 
@@ -1210,7 +1210,7 @@ class GameList(unittest.TestCase):
         page.refresh(controller)
         texts = [label.text() for label in page.findChildren(QLabel)]
         self.assertIn("Example", texts)
-        self.assertIn("Game list: Works on Android 16, this is Android 15", texts)
+        self.assertIn("游戏列表：可以运行(于 Android 16)，当前是 Android 15", texts)
         app.processEvents()
 
     def test_a_play_store_link_only_takes_a_package_name(self):
@@ -1250,7 +1250,7 @@ class GameList(unittest.TestCase):
         self.gamelist.refresh(opener=self.opener(text))
         window = self.offer_window()
         MainWindow.offer_game_setup(window, N(package="com.example.game"))
-        self.assertEqual(window.offers, ["The game list has a frame rate and controls for Example. Use them?"])
+        self.assertEqual(window.offers, ["游戏列表里有 Example 的帧率和键位，要使用吗？"])
         MainWindow.offer_game_setup(window, N(package="com.example.game"))
         self.assertEqual(len(window.offers), 1, "offered a second time")
         MainWindow.offer_game_setup(window, N(package="com.example.plain"))
@@ -1291,19 +1291,19 @@ class GameList(unittest.TestCase):
         def buttons():
             return [button.text() for button in page.findChildren(QPushButton) if button.isVisibleTo(page)]
 
-        self.assertIn("Games · 2", shown())
+        self.assertIn("游戏 · 2", shown())
         self.assertIn("Use setup", buttons())
         self.assertIn("Open", buttons())
         # A game that doesn't work isn't sent to Google Play
         self.assertNotIn("Google Play", buttons())
         filters = page.findChild(QComboBox)
         filters.setCurrentIndex(filters.findData("no"))
-        self.assertIn("Games · 1 of 2", shown())
+        self.assertIn("游戏 · 2 个中的 1 个", shown())
         self.assertIn("Racer", shown())
         self.assertNotIn("Example", shown())
         filters.setCurrentIndex(filters.findData(""))
         page.findChild(QLineEdit).setText("example")
-        self.assertIn("Games · 1 of 2", shown())
+        self.assertIn("游戏 · 2 个中的 1 个", shown())
 
         host.prefs["game_list"] = False
         page.refresh()

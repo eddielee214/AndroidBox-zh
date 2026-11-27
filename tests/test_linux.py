@@ -102,9 +102,8 @@ class WhatDiffers(unittest.TestCase):
         self.assertTrue(paths.ICON.is_file(), paths.ICON)
 
     def test_only_one_virtualization_hint_is_shown_and_it_is_this_systems(self):
-        titles = [title for title, _, _ in diagnostics.START_FINDINGS if title.endswith("isn't working")]
-        self.assertEqual(titles, ["Windows' virtualization isn't working" if native.WINDOWS
-                                  else "KVM isn't working"])
+        titles = [title for title, _, _ in diagnostics.START_FINDINGS if title.endswith("无法工作")]
+        self.assertEqual(titles, ["Windows 虚拟化无法工作" if native.WINDOWS else "KVM 无法工作"])
 
     def test_kvm_trouble_in_the_log_is_recognised(self):
         found = diagnostics.START_PATTERN.search("emulator: ERROR: /dev/kvm is not accessible".lower())

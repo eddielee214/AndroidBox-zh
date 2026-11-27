@@ -433,7 +433,7 @@ class Player:
                     result = wait_for(self.bridge, self.display, payload, self.stopped)
                     delay += time.monotonic() - before
                     if result is False and payload.get("then", "stop") == "stop":
-                        self.note(f"宏已停止：{describe_step(payload)}没有按时出现")
+                        self.note(f"宏已停止：“{describe_step(payload)}”超时未完成")
                         self.stopped.set()
                 elif kind == "find":
                     before = time.monotonic()
@@ -442,7 +442,7 @@ class Player:
                     if point:
                         tap(self.bridge, payload.get("display") or self.display, point, self.stopped)
                     elif point is False and payload.get("then", "stop") == "stop":
-                        self.note(f"宏已停止：{describe_step(payload)}没有按时出现")
+                        self.note(f"宏已停止：“{describe_step(payload)}”超时未完成")
                         self.stopped.set()
                 elif kind == "if" and index - 1 in pairs and not matches(self.bridge, self.display, payload):
                     end = pairs[index - 1]
