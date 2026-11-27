@@ -1,3 +1,9 @@
+> **简体中文汉化版**
+>
+> 这是 [Wolklaw/Androidbox](https://github.com/Wolklaw/Androidbox) 的非官方简体中文汉化版：界面、提示、诊断信息和安装程序都已译成中文，功能与原版相同。
+> 安装包在本仓库的 [Releases](https://github.com/eddielee214/AndroidBox-zh/releases/latest)，程序内的“检查更新”也只从这里获取，不会被升级回英文版。游戏兼容性列表仍读取原项目的数据。
+> 汉化相关的问题请不要报给原作者。下面是原版英文说明。
+
 <p align="center">
   <img src="docs/banner.png" alt="Androidbox: Android on your PC. No ads." width="720">
 </p>

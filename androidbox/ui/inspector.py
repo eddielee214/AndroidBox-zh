@@ -90,7 +90,7 @@ class Inspector(QWidget):
             times.append(row(label(text, "Small"), field, spacing=6))
         self.layout_.addWidget(card(
             label("自动化", "Section"),
-            row(label(f"保持 {what} 运行", "Muted", wrap=True), None, keep),
+            row(label("保持游戏运行" if what == "游戏" else f"保持 {what} 运行", "Muted", wrap=True), None, keep),
             divider(), label("每天定时启动和停止", "Small"), row(*times, spacing=10), spacing=10))
 
         network = combo([(name, key) for key, (name, _, _) in instances.NETWORK_PROFILES.items()], instance.network)
