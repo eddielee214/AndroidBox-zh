@@ -48,7 +48,7 @@ Name: "chinesesimp"; MessagesFile: "installer\ChineseSimplified.isl"
 
 [Messages]
 WelcomeLabel1=在电脑上运行 Android %n没有广告
-WelcomeLabel2=Androidbox 用你的显卡运行 Google 官方的 Android 模拟器 带 Google Play 游戏键位 还能同时运行多个 Android %n%n即将安装 Androidbox {#AppVersion}（汉化版） Android 本身会在第一次打开时从 Google 下载
+WelcomeLabel2=Androidbox 用你的显卡运行 Google 官方的 Android 模拟器 带 Google Play 游戏键位 还能同时运行多个 Android %n%n即将安装 Androidbox {#AppVersion}(汉化版) Android 本身会在第一次打开时从 Google 下载
 LicenseLabel=Androidbox 是免费的开源软件 以下是它的许可协议
 SelectTasksLabel2=除了安装 Androidbox 还要让安装程序做些什么
 FinishedHeadingLabel=Androidbox 已就绪
