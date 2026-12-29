@@ -69,7 +69,7 @@ class KeyboardSwitch(unittest.TestCase):
         adb = FakeAdb({"shell ime set": (1, "java.lang.SecurityException: denied\n")})
         ok, message = helper.type_text(adb, "é", no_wait)
         self.assertFalse(ok)
-        self.assertIn("wouldn't switch", message)
+        self.assertIn("不肯切换", message)
         self.assertFalse(any("am broadcast" in command for command in adb.commands()))
 
     def test_retries_until_the_keyboard_is_bound(self):
@@ -82,7 +82,7 @@ class KeyboardSwitch(unittest.TestCase):
         ok, message = helper.type_text(adb, "é", no_wait)
         self.assertFalse(ok)
         self.assertEqual(adb.broadcasts, helper.ATTEMPTS)
-        self.assertIn("text field", message)
+        self.assertIn("输入框", message)
         self.assertIn("shell ime reset", adb.commands())
 
 
@@ -133,7 +133,7 @@ class Notifications(unittest.TestCase):
     def test_refused_grant_explains_how_to_allow_it(self):
         ok, message = helper.grant_listener(FakeAdb({"shell cmd notification": (1, "Exception occurred")}))
         self.assertFalse(ok)
-        self.assertIn("Notification access", message)
+        self.assertIn("通知使用权", message)
         self.assertEqual(helper.grant_listener(FakeAdb()), (True, ""))
 
 

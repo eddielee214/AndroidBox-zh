@@ -547,7 +547,7 @@ class Window(unittest.TestCase):
     def test_on(self):
         main = self.build(True)
         self.assertTrue(main.remote.running)
-        self.assertIn("no one watching", main.remote.status())
+        self.assertIn("没有人在看", main.remote.status())
         main.set_pref("remote_play", False)
         self.assertFalse(main.remote.running)
 

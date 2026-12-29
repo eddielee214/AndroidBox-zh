@@ -1371,7 +1371,7 @@ class GameList(unittest.TestCase):
     def test_instance_suggestion_summary(self):
         found = self.entry(android="36", instance={"display": "Tablet", "cores": 4, "ram": 6144, "gpu": "host"})
         self.assertEqual(self.gamelist.instance_summary(found),
-                         "Tablet  ·  Android 16  ·  4 cores  ·  6 GB  ·  graphics card")
+                         "平板  ·  Android 16  ·  4 核  ·  6 GB  ·  显卡")
         self.assertEqual(self.gamelist.instance_summary(self.entry()), "")
 
     def test_instance_settings_stay_within_this_pc(self):
@@ -1381,7 +1381,7 @@ class GameList(unittest.TestCase):
         self.assertEqual(less, [])
         settings, less = self.gamelist.instance_settings(found, cores=4, memory=8192)
         self.assertEqual((settings["cores"], settings["ram"]), (4, 4096))
-        self.assertEqual(less, ["4 cores", "4 GB"])
+        self.assertEqual(less, ["4 核", "4 GB"])
         # Without a display it is a phone, like any new instance
         settings, _ = self.gamelist.instance_settings(self.entry(instance={"cores": 2}), cores=8, memory=16384)
         self.assertEqual(settings, {"display": "Phone", "cores": 2})
@@ -1634,7 +1634,7 @@ class GameList(unittest.TestCase):
         self.assertEqual((record["seconds"], record["sessions"], record["crashes"]), (gamelist.REPORT_AFTER, 2, 1))
         self.assertIsNone(gamelist.play_record("com.android.launcher3", "36"), "noted an app Android came with")
         self.assertEqual(len(window.offers), 1)
-        self.assertIn("doesn't say how", window.offers[0])
+        self.assertIn("游戏列表还没写", window.offers[0])
 
         # Off, nothing is noted
         gamelist.PLAYED.unlink()
@@ -1674,7 +1674,7 @@ class GameList(unittest.TestCase):
 
         self.assertIn("游戏 · 2", shown())
         self.assertIn("在这里玩过但不在列表里 · 1", shown())
-        self.assertIn("Played 10 minutes on Android 16  ·  1 crash", shown())
+        self.assertIn("在 Android 16 上玩了 10 分钟  ·  闪退 1 次", shown())
         self.assertIn("Draft it…", buttons())
         self.assertIn("使用配置", buttons())
         self.assertIn("打开", buttons())
