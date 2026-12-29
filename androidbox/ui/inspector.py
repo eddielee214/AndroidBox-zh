@@ -73,7 +73,7 @@ class Inspector(QWidget):
             chosen.setEnabled(bool(states))
             load = button("读取", lambda: host.load_snapshot(controller, chosen.currentData()), kind="secondary")
             load.setEnabled(bool(states))
-            remove = button("Delete", lambda: host.delete_snapshot(controller, chosen.currentData()), kind="secondary")
+            remove = button("删除", lambda: host.delete_snapshot(controller, chosen.currentData()), kind="secondary")
             remove.setEnabled(bool(states))
             self.layout_.addWidget(card(
                 label("存档", "Section"), chosen, row(load, remove, None),

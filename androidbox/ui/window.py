@@ -1245,7 +1245,7 @@ class MainWindow(QMainWindow, ScreenActions):
         if instance.real:
             confirm(self.dialog_parent(), f"移除 {instance.name} 吗", "Androidbox 不再显示这台手机 并把它从列表里去掉 手机上的任何东西都不会动", "移除", delete, danger=True)
             return
-        confirm(self.dialog_parent(), f"删除 {instance.name}", "这会移除该实例及其所有应用和数据 此操作无法撤销", "Delete", delete, danger=True)
+        confirm(self.dialog_parent(), f"删除 {instance.name}", "这会移除该实例及其所有应用和数据 此操作无法撤销", "删除", delete, danger=True)
 
     def rename(self, controller, text):
         text = text.strip()

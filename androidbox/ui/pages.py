@@ -537,7 +537,7 @@ class MacrosPage(Page):
             macros.delete(name)
             controller.macros_changed.emit()
 
-        confirm(self.host.dialog_parent(), f"删除 {name}", "这个宏和它的步骤会被删除 此操作无法撤销", "Delete", delete, danger=True)
+        confirm(self.host.dialog_parent(), f"删除 {name}", "这个宏和它的步骤会被删除 此操作无法撤销", "删除", delete, danger=True)
 
 
 TIPS = [
@@ -673,7 +673,7 @@ class SettingsPage(Page):
         graphics = choice([(name, key) for key, name in instances.GPU_MODES.items()], instance.gpu_mode)
         disk = choice([(f"{size} GB", size) for size in sorted({*instances.DISK_SIZES, instance.disk})], instance.disk)
         limits = sorted({*instances.CPU_LIMITS, instance.cpu_limit} - {0})
-        limit = choice([("不限时", 0), *((f"这台电脑的 {percent}%", percent) for percent in limits)],
+        limit = choice([("不限制", 0), *((f"这台电脑的 {percent}%", percent) for percent in limits)],
                        instance.cpu_limit)
         limit.currentIndexChanged.connect(lambda: controller.set_cpu_limit(limit.currentData()))
         cores.currentIndexChanged.connect(lambda: host.set_hardware(controller, cores=cores.currentData()))
@@ -1071,7 +1071,7 @@ class InstancesPage(Page):
         move = button("移动…", host.move_files, kind="secondary")
         default_storage = host.prefs["default_storage_path"]
         choose_storage = button("选择…", host.choose_default_storage, kind="secondary")
-        default_storage_default = button("Default", host.clear_default_storage, kind="secondary")
+        default_storage_default = button("默认", host.clear_default_storage, kind="secondary")
         self.add(card(label("这台电脑", "Section"),
                       setting("在托盘中保持运行", "关闭窗口时隐藏 Androidbox Android 继续运行 挂机游戏不中断 从托盘图标退出", tray), divider(),
                       setting("开机自启" if native.WINDOWS else "登录时启动",
