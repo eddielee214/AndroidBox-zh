@@ -193,6 +193,24 @@ class Bridge:
             timer.start()
         threading.Thread(target=pump, daemon=True).start()
 
+    def watch_extra(self, width, height, on_frame):
+        """A second screen stream, alongside the window's, that anything else can use without disturbing it. It asks
+        for plain images, since shared memory is the window's. Returns a function that ends it"""
+        request = pb.ImageFormat(format=pb.ImageFormat.RGB888, width=width, height=height)
+        call = self.stub.streamScreenshot(request, metadata=self.metadata)
+
+        def pump():
+            try:
+                for image in call:
+                    shape = image.format
+                    if image.image:
+                        on_frame(image.image, shape.width, shape.height, shape.rotation.rotation, 3)
+            except grpc.RpcError:
+                pass
+
+        threading.Thread(target=pump, daemon=True).start()
+        return call.cancel
+
     def unwatch(self):
         if self.screen:
             self.screen.cancel()

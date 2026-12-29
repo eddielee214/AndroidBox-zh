@@ -5,14 +5,25 @@ only the still colour split remains."""
 import random
 
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QLinearGradient, QPainter
+from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import QLabel, QWidget
 
 from .. import native
 from . import theme
 
 BURST_FRAMES = 6
+SCANLINE_GAP = 3
 animations_allowed = native.animations_allowed
+
+
+def scanline_brush():
+    """One faint line every few pixels, as a tile, so a whole area fills in one call"""
+    tile = QPixmap(64, SCANLINE_GAP)
+    tile.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(tile)
+    painter.fillRect(0, 0, 64, 1, QColor(255, 255, 255, 7))
+    painter.end()
+    return QBrush(tile)
 
 
 class SplitLabel(QLabel):
@@ -64,6 +75,7 @@ class Fault(QWidget):
         self.bands = []
         self.snapshot = None
         self.allowed = animations_allowed()
+        self.scanlines = scanline_brush()
         parent.installEventFilter(self)
         self.setGeometry(parent.rect())
         self.raise_()
@@ -85,8 +97,10 @@ class Fault(QWidget):
         self.ticker.start()
 
     def burst(self):
-        if self.isVisible() and self.window().isActiveWindow() and not self.ticker.isActive() or self.sweep is None \
-                and self.isVisible() and not self.ticker.isActive():
+        # Only in front of someone: a burst grabs the whole window three times, which is wasted when nobody sees it
+        window = self.window()
+        if self.isVisible() and not window.isMinimized() and window.isActiveWindow() and self.sweep is None \
+                and not self.ticker.isActive():
             self.frame = BURST_FRAMES
             self.ticker.start()
             self.new_bands()
@@ -118,7 +132,8 @@ class Fault(QWidget):
                 self.ticker.stop()
         elif self.frame > 0:
             self.frame -= 1
-            if self.frame % 2 == 0:
+            # Not on the last step: its bands are thrown away below, and each one grabs the whole window
+            if self.frame and self.frame % 2 == 0:
                 self.new_bands()
             if self.frame == 0:
                 self.bands, self.snapshot = [], None
@@ -133,15 +148,19 @@ class Fault(QWidget):
         return [area for area in self.regions() if area.width() > 0 and area.height() > 0]
 
     def paintEvent(self, event):
-        painter = QPainter(self)
         areas = self.areas()
+        # The overlay spans the whole window, so every Android frame asks it to repaint the screen's corner too.
+        # Nothing is drawn there, so skip those
+        if not any(area.intersects(event.rect()) for area in areas):
+            return
+        painter = QPainter(self)
         for area in areas:
             painter.save()
             painter.setClipRect(area)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(255, 255, 255, 7))
-            for y in range(area.top(), area.bottom(), 3):
-                painter.drawRect(area.left(), y, area.width(), 1)
+            painter.setBrushOrigin(area.topLeft())
+            painter.fillRect(area, self.scanlines)
+            painter.setBrushOrigin(0, 0)
             if self.sweep is not None:
                 top = area.top() + self.sweep * area.height()
                 fade = QLinearGradient(area.left(), 0, area.right(), 0)

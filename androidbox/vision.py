@@ -1,6 +1,9 @@
 """Looking at the screen without any image library: a small grid of colours is enough to tell whether an area
 looks the way it did when a macro step was made, and whether the screen has stopped changing."""
+import array
 import base64
+import operator
+import sys
 
 GRID = 16
 STILL_GRID = 24
@@ -77,50 +80,78 @@ def flat(pixels, spread=30):
     return all(max(pixels[channel::3]) - min(pixels[channel::3]) < spread for channel in range(3))
 
 
+# DIFFERENCE[value] turns a row of bytes into how far each is from value, in one call to bytes.translate
+DIFFERENCE = [bytes(abs(other - value) for other in range(256)) for value in range(256)]
+# Points whose differences add up in 16 bits without spilling over: 85 * 3 * 255 is just under 65536
+BATCH = 85
+
+
+def scores(frame, width, height, depth, points, columns, rows):
+    """How badly the picture matches at every second position of every second row, as (stride, one total per
+    position, row by row). Instead of trying a position at a time, each point of the picture is compared with every
+    position at once, and the sums are added as one big integer, which keeps the loops inside Python's own C code"""
+    stride = (width + 1) // 2
+    view = bytes(frame)
+    planes = {}
+
+    def plane(channel, right, lower):
+        # One colour of every second pixel of every second row, starting one pixel right or down if asked
+        key = (channel, right, lower)
+        if key not in planes:
+            planes[key] = b"".join(
+                view[y * width * depth + channel + right * depth:(y + 1) * width * depth:2 * depth]
+                .ljust(stride, b"\0") for y in range(lower, height, 2))
+        return planes[key]
+
+    size = stride * rows
+    lanes = bytearray(2 * size)
+    totals = None
+    for first in range(0, len(points), BATCH):
+        added = 0
+        for dx, dy, *colour in points[first:first + BATCH]:
+            start = (dy // 2) * stride + dx // 2
+            for channel in range(3):
+                part = plane(channel, dx & 1, dy & 1)[start:start + size].translate(DIFFERENCE[colour[channel]])
+                lanes[0::2] = part.ljust(size, b"\0")
+                added += int.from_bytes(lanes, "little")
+        batch = array.array("H", added.to_bytes(2 * size, "little"))
+        if sys.byteorder == "big":
+            batch.byteswap()
+        totals = batch if totals is None else array.array("I", map(operator.add, totals, batch))
+    return stride, totals
+
+
 def find(frame, width, height, picture, tolerance):
     """Where a small picture (bytes, width, height) shows up in the frame. Returns (x, y, difference) for its
     top left corner, or None when nothing is within the tolerance. It compares a spread of points from the
-    picture and gives up on a position as soon as it is clearly wrong, which keeps it quick without any
-    image library"""
+    picture, which keeps it quick without any image library"""
     pixels, across, down = picture
     if across > width or down > height or not pixels:
         return None
     depth = depth_of(frame, width, height)
     step = max(1, int(((across * down) / PICTURE_POINTS) ** 0.5))
-    points = [(dx, dy, pixels[(dy * across + dx) * 3], pixels[(dy * across + dx) * 3 + 1],
-               pixels[(dy * across + dx) * 3 + 2])
+    points = [(dx, dy, *pixels[(dy * across + dx) * 3:(dy * across + dx) * 3 + 3])
               for dy in range(step // 2, down, step) for dx in range(step // 2, across, step)]
     total = 255 * 3 * len(points)
-    # The points furthest from the picture's average colour go first: a wrong position is usually clear from a
-    # few of them, so it is given up on sooner. The sum is the same whatever the order
-    average = [sum(point[channel] for point in points) / len(points) for channel in (2, 3, 4)]
-    points.sort(key=lambda point: -sum(abs(point[2 + channel] - average[channel]) for channel in range(3)))
-    # Where each point sits relative to the position being tried, worked out once instead of at every position
-    shifted = [((dy * width + dx) * depth, red, green, blue) for dx, dy, red, green, blue in points]
-
-    def cost(x, y, limit):
-        base = (y * width + x) * depth
-        spent = 0
-        for offset, red, green, blue in shifted:
-            at = base + offset
-            spent += abs(frame[at] - red) + abs(frame[at + 1] - green) + abs(frame[at + 2] - blue)
-            if spent > limit:
-                return None
-        return spent
-
     # Every second position first, allowing for being a pixel out, then the pixels around the best of those
+    columns, rows = (width - across) // 2 + 1, (height - down) // 2 + 1
+    stride, totals = scores(frame, width, height, depth, points, columns, rows)
     best, found = min(1.0, tolerance + COARSE_SLACK) * total, None
-    for y in range(0, height - down + 1, 2):
-        for x in range(0, width - across + 1, 2):
-            spent = cost(x, y, best)
-            if spent is not None:
-                best, found = spent, (x, y)
+    for row in range(rows):
+        line = totals[row * stride:row * stride + columns]
+        low = min(line)
+        if low <= best:
+            # The last of equals
+            best, found = low, (2 * (columns - 1 - line[::-1].index(low)), 2 * row)
     if not found:
         return None
+    shifted = [((dy * width + dx) * depth, red, green, blue) for dx, dy, red, green, blue in points]
     for y in range(max(0, found[1] - 1), min(height - down, found[1] + 1) + 1):
         for x in range(max(0, found[0] - 1), min(width - across, found[0] + 1) + 1):
-            spent = cost(x, y, best)
-            if spent is not None:
+            base = (y * width + x) * depth
+            spent = sum(abs(frame[base + at] - red) + abs(frame[base + at + 1] - green)
+                        + abs(frame[base + at + 2] - blue) for at, red, green, blue in shifted)
+            if spent <= best:
                 best, found = spent, (x, y)
     return (found[0], found[1], best / total) if best / total <= tolerance else None
 

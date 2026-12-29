@@ -1,6 +1,9 @@
 import ctypes
+import threading
 import time
 import warnings
+
+from . import native
 
 from . import native
 
@@ -167,13 +170,31 @@ class SharedPads:
 
 
 shared = None
+# SDL can't be started from two threads at once, and the phone's sound starts another part of it
+SDL_LOCK = threading.Lock()
+
+
+class NoPads:
+    def poll(self):
+        return None
+
+
+def find_pads():
+    with SDL_LOCK:
+        try:
+            return SdlPads()
+        except (ImportError, OSError):
+            return XInputPads()
 
 
 def open_gamepads():
+    """The controllers for a view. Starting SDL takes a quarter of a second, so on Linux it happens on a thread
+    and the window shows without waiting. On Windows SDL is left on the window's thread, which its events need"""
     global shared
     if shared is None:
-        try:
-            shared = SharedPads(SdlPads())
-        except (ImportError, OSError):
-            shared = SharedPads(XInputPads())
+        if native.WINDOWS:
+            shared = SharedPads(find_pads())
+        else:
+            shared = pads = SharedPads(NoPads())
+            threading.Thread(target=lambda: setattr(pads, "pads", find_pads()), daemon=True).start()
     return shared

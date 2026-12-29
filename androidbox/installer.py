@@ -4,6 +4,8 @@ import os
 import platform
 import shutil
 import stat
+import time
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
@@ -89,8 +91,40 @@ def image_dir(api):
     return Path("system-images", f"android-{api}", image_tag(api), image_abi(api))
 
 
+# Every Android image has these, whatever its kernel is called. Unpacking only moves the folder into place once
+# it's complete, but a folder left by an older Androidbox, or with files deleted since, shouldn't count as installed
+IMAGE_FILES = ("source.properties", "system.img", "ramdisk.img")
+# What was downloaded from where, and whether it matched Google's checksum, for the diagnostics zip
+DOWNLOAD_LOG_LIMIT = 256 << 10
+
+
+def missing_image_files(api, folder=None):
+    folder = folder or paths.SDK / image_dir(api)
+    return [name for name in IMAGE_FILES if not (folder / name).is_file()]
+
+
 def image_installed(api):
-    return (paths.SDK / image_dir(api)).is_dir()
+    return (paths.SDK / image_dir(api)).is_dir() and not missing_image_files(api)
+
+
+def shown(address):
+    """An address with any login taken out, to be written to a log that gets shared"""
+    parts = urllib.parse.urlsplit(address)
+    if parts.username or parts.password:
+        parts = parts._replace(netloc=parts.hostname + (f":{parts.port}" if parts.port else ""))
+    return urllib.parse.urlunsplit(parts)
+
+
+def note(text):
+    try:
+        paths.LOGS.mkdir(parents=True, exist_ok=True)
+        if paths.DOWNLOAD_LOG.exists() and paths.DOWNLOAD_LOG.stat().st_size > DOWNLOAD_LOG_LIMIT:
+            kept = paths.DOWNLOAD_LOG.read_bytes()[-DOWNLOAD_LOG_LIMIT // 2:]
+            paths.DOWNLOAD_LOG.write_bytes(kept[kept.find(b"\n") + 1:])
+        with open(paths.DOWNLOAD_LOG, "a", encoding="utf-8") as log:
+            log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
+    except OSError:
+        pass
 
 
 REQUIRED = [Path("platform-tools"), Path("emulator"), image_dir(DEFAULT_API)]
@@ -107,7 +141,11 @@ class Package:
 
     @property
     def installed(self):
-        return (paths.SDK / self.folder).is_dir()
+        folder = paths.SDK / self.folder
+        if self.folder.parts[:1] == ("system-images",):
+            # An image with files missing is downloaded again rather than skipped
+            return folder.is_dir() and not missing_image_files(None, folder)
+        return folder.is_dir()
 
 
 def is_installed():
@@ -144,7 +182,11 @@ def install(packages, progress, force=False):
         extract(archive, paths.SDK / package.folder,
                 lambda done, total: progress(package, done, total, "unpack"))
         archive.unlink()
-    shutil.rmtree(paths.DOWNLOADS, ignore_errors=True)
+    # What earlier downloads left goes too. Not the folders: a downloaded app update waits in one to be installed
+    for left in paths.DOWNLOADS.iterdir():
+        if left.is_file():
+            with contextlib.suppress(OSError):
+                left.unlink()
 
 
 def normalize_mirror(text):
@@ -178,8 +220,11 @@ def fetch_xml(url):
     for address in candidates(url):
         try:
             with urllib.request.urlopen(address, timeout=30) as response:
-                return ET.fromstring(response.read())
+                root = ET.fromstring(response.read())
+            note(f"index {url.rsplit('/', 1)[-1]} from {shown(address)}")
+            return root
         except (OSError, ET.ParseError) as problem:
+            note(f"index {url.rsplit('/', 1)[-1]} failed from {shown(address)}: {problem}")
             error = error or problem
     raise error
 
@@ -246,20 +291,38 @@ def fetch(address, partial, have, package, progress):
     return have
 
 
+def matches(file, package):
+    digest = hashlib.sha1()
+    with open(file, "rb") as handle:
+        while chunk := handle.read(1 << 22):
+            digest.update(chunk)
+    return digest.hexdigest() == package.sha1
+
+
 def download(package, progress):
     final = paths.DOWNLOADS / Path(package.url).name
     if final.exists():
-        return final
+        # Left by a run that stopped while unpacking. It was checked then, but it's checked again rather than
+        # trusted, since a newer package with the same name or a damaged disk would otherwise be unpacked as is
+        progress(package, package.size, package.size, "verify")
+        if matches(final, package):
+            note(f"{package.label}: reusing {final.name}, checksum matches")
+            return final
+        note(f"{package.label}: {final.name} left from before doesn't match the checksum, downloading again")
+        final.unlink()
     partial = final.with_suffix(".part")
     have = partial.stat().st_size if partial.exists() else 0
 
     error = None
     for address in candidates(package.url) if have < package.size else []:
         try:
+            note(f"{package.label}: downloading {Path(package.url).name} from {shown(address)}"
+                 + (f", carrying on from {have} bytes" if have else ""))
             have = fetch(address, partial, have, package, progress)
             error = None
             break
         except (OSError, http.client.HTTPException) as problem:
+            note(f"{package.label}: {shown(address)} failed: {problem}")
             # Whatever arrived is kept, so the next source carries on from there
             error = error or problem
             have = partial.stat().st_size if partial.exists() else 0
@@ -267,13 +330,11 @@ def download(package, progress):
         raise error
 
     progress(package, package.size, package.size, "verify")
-    digest = hashlib.sha1()
-    with open(partial, "rb") as file:
-        while chunk := file.read(1 << 22):
-            digest.update(chunk)
-    if digest.hexdigest() != package.sha1:
+    if not matches(partial, package):
+        note(f"{package.label}: checksum doesn't match Google's, download thrown away")
         partial.unlink()
         raise RuntimeError(f"{package.label} 下载后已损坏 请重试")
+    note(f"{package.label}: checksum matches Google's")
     partial.rename(final)
     return final
 

@@ -3,7 +3,7 @@ import platform
 import re
 import zipfile
 
-from . import VERSION, instances, native, socks_relay
+from . import VERSION, installer, instances, native, paths, socks_relay
 
 # What to look for in the device log, in order of how likely it is to explain a game that crashes or closes
 FINDINGS = [
@@ -205,7 +205,12 @@ def network_report(instance, adb=None):
 
 def summary(instance, running, logcat, found=None, network_problems=()):
     lines = [f"Androidbox {VERSION} on {platform.platform()}", f"Instance: {instance.name} ({instance.id}), "
-             f"{instance.android}, {'运行中' if running else '未运行'}", ""]
+             f"{instance.android}, {'运行中' if running else '未运行'}"]
+    if not instance.real:
+        missing = installer.missing_image_files(instance.api)
+        lines.append(f"Android 镜像文件 缺少 {', '.join(missing)}" if missing else
+                     "Android 镜像文件 齐全")
+    lines.append("")
     if found is None:
         found = findings(logcat) if logcat else []
     reasons = startup_reason(instance)
@@ -248,7 +253,8 @@ def collect(emulator, destination):
         # A proxy address can carry a login, and this file is meant to be shared
         settings = {**dataclasses.asdict(instance), "proxy": instances.proxy_label(instance.proxy)}
         bundle.writestr("instance.txt", "\n".join(f"{key}={value}" for key, value in settings.items()))
-        for name, path in (("emulator.log", instance.log), ("config.ini", instance.folder / "config.ini")):
+        for name, path in (("emulator.log", instance.log), ("config.ini", instance.folder / "config.ini"),
+                           ("downloads.log", paths.DOWNLOAD_LOG)):
             try:
                 bundle.write(path, name)
             except OSError:

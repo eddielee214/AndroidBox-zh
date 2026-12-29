@@ -395,15 +395,45 @@ class Player:
         self.on_done = on_done
         self.on_note = on_note
         self.stopped = threading.Event()
+        self.fingers, self.keys = {}, set()
         threading.Thread(target=self.play, daemon=True).start()
 
     def note(self, text):
         if self.on_note:
             self.on_note(text)
 
+    def replay(self, payload):
+        """Sends a recorded event, noting which fingers and keys it leaves held"""
+        event = pb.InputEvent()
+        event.ParseFromString(payload)
+        if event.WhichOneof("type") == "touch_event":
+            for touch in event.touch_event.touches:
+                if touch.pressure > 0:
+                    self.fingers[touch.identifier] = touch
+                else:
+                    self.fingers.pop(touch.identifier, None)
+        elif event.WhichOneof("type") == "key_event":
+            key = event.key_event
+            if key.eventType == pb.KeyboardEvent.keydown:
+                self.keys.add(key.key)
+            elif key.eventType == pb.KeyboardEvent.keyup:
+                self.keys.discard(key.key)
+        self.bridge.replay(payload)
+
+    def let_go(self):
+        # Stopped half way through a touch or a key press, nothing else would ever end it
+        for touch in self.fingers.values():
+            lifted = pb.Touch(x=touch.x, y=touch.y, identifier=touch.identifier, pressure=0)
+            self.bridge.replay(pb.InputEvent(touch_event=pb.TouchEvent(touches=[lifted])).SerializeToString())
+        for name in self.keys:
+            event = pb.KeyboardEvent(key=name, eventType=pb.KeyboardEvent.keyup)
+            self.bridge.replay(pb.InputEvent(key_event=event).SerializeToString())
+        self.fingers, self.keys = {}, set()
+
     def play(self):
         try:
             self.run()
+            self.let_go()
         finally:
             # Also when a damaged macro stops playback half way, so it never stays marked as playing
             if self.on_done:
@@ -425,7 +455,7 @@ class Player:
                     break
                 index += 1
                 if not isinstance(payload, dict):
-                    self.bridge.replay(payload)
+                    self.replay(payload)
                     continue
                 kind = payload.get("wait")
                 if kind in ("area", "still"):

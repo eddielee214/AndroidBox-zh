@@ -2,6 +2,8 @@ import base64
 import json
 import os
 import re
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -12,7 +14,20 @@ from pathlib import Path
 # Installed as a Claude Code plugin, so Androidbox's folder isn't next to this script: find it
 DATA = (Path(os.environ["LOCALAPPDATA"]) if os.environ.get("LOCALAPPDATA")
         else Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"))
-HOME = Path(os.environ.get("ANDROIDBOX_HOME") or DATA / "Androidbox")
+
+
+def find_home():
+    # Androidbox can be moved to another drive; the default folder keeps a note of where it went
+    if os.environ.get("ANDROIDBOX_HOME"):
+        return Path(os.environ["ANDROIDBOX_HOME"])
+    try:
+        moved = (DATA / "Androidbox" / "location.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        moved = ""
+    return Path(moved) if moved else DATA / "Androidbox"
+
+
+HOME = find_home()
 ADB = HOME / "sdk" / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")
 ENVIRONMENT = {**os.environ, "ANDROID_ADB_SERVER_PORT": "5137"}
 CONSOLE_PORTS = [5580, 5582, 5584, 5578, 5576, 5574, 5572, 5570, 5568, 5566, 5564, 5562, 5560, 5558, 5556, 5554]
@@ -60,10 +75,9 @@ def online(fresh=False):
     return ONLINE["found"]
 
 
-def running_ports():
+def running_records():
     # The emulator records which instance is on which port while it runs. That is the truth: the port an
     # instance was given by the build that started it needn't be the one its slot in instances.json suggests
-    ports = {}
     folders = {Path(tempfile.gettempdir()) / "avd" / "running",
                Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Temp" / "avd" / "running",
                Path(os.environ.get("XDG_RUNTIME_DIR") or "/nonexistent") / "avd" / "running",
@@ -72,17 +86,23 @@ def running_ports():
     for folder in folders:
         for ini in folder.glob("pid_*.ini"):
             try:
-                values = dict(line.split("=", 1) for line in ini.read_text().splitlines() if "=" in line)
+                yield dict(line.split("=", 1) for line in ini.read_text().splitlines() if "=" in line)
             except OSError:
                 continue
-            if values.get("avd.id") and values.get("port.serial", "").isdigit():
-                ports[values["avd.id"]] = int(values["port.serial"])
-    return ports
+
+
+def running_ports():
+    return {values["avd.id"]: int(values["port.serial"]) for values in running_records()
+            if values.get("avd.id") and values.get("port.serial", "").isdigit()}
 
 
 def instances():
     found, ports = [], running_ports()
     for entry in read(HOME / "data" / "instances.json", []):
+        if entry.get("device"):
+            # A real phone goes by its own address or USB serial
+            found.append({"id": entry["id"], "name": entry["name"], "serial": entry["device"]})
+            continue
         port = ports.get(entry["id"]) or CONSOLE_PORTS[entry["slot"]]
         if entry["id"] not in ports and port in ports.values():
             # Not running, and its usual port belongs to another instance right now
@@ -266,12 +286,54 @@ def tool_swipe(arguments):
     return [text_content("swiped")]
 
 
+HELPER = "dev.wolklaw.androidbox.helper"
+HELPER_IME = HELPER + "/.TypeService"
+
+
+def helper_installed(serial):
+    try:
+        found = adb(serial, "shell", "pm", "list", "packages", HELPER, check=False)
+    except OSError:
+        return False
+    return "package:" + HELPER in found.split()
+
+
+def helper_type(serial, typed):
+    """Types through the Androidbox helper's keyboard: switch to it, send the text as base64 (the shell can't carry
+    it as it is), switch back. The keyboard takes a moment to bind, so the first sends can find nothing to type into"""
+    before = adb(serial, "shell", "settings", "get", "secure", "default_input_method", check=False).strip()
+    was_on = HELPER_IME in adb(serial, "shell", "ime", "list", "-s", check=False).split()
+    adb(serial, "shell", "ime", "enable", HELPER_IME)
+    try:
+        adb(serial, "shell", "ime", "set", HELPER_IME)
+        for start in range(0, len(typed), 200):
+            piece = base64.b64encode(typed[start:start + 200].encode("utf-8")).decode("ascii")
+            for _ in range(8):
+                out = adb(serial, "shell", "am", "broadcast", "-n", HELPER + "/.TypeReceiver", "-a",
+                          HELPER + ".TYPE", "--es", "b64", piece, check=False)
+                if "result=1" in out:
+                    break
+                time.sleep(0.4)
+            else:
+                raise Problem("Nothing was typed: tap a text field first")
+    finally:
+        if "/" in before and before != HELPER_IME:
+            adb(serial, "shell", "ime", "set", before, check=False)
+        else:
+            adb(serial, "shell", "ime", "reset", check=False)
+        if not was_on:
+            adb(serial, "shell", "ime", "disable", HELPER_IME, check=False)
+
+
 def tool_type_text(arguments):
     serial = resolve(arguments.get("instance"))
     typed = arguments["text"]
     if not typed.isascii():
-        raise Problem("Android's input command can only type ASCII. Put the text in the app another way, "
-                      "for example through the clipboard or an intent")
+        if not helper_installed(serial):
+            raise Problem("Android's input command can only type ASCII. Install the Androidbox helper from this "
+                          "instance's Settings to type other text, or put it in through the clipboard or an intent")
+        helper_type(serial, typed)
+        return [text_content("typed")]
     # adb joins the arguments into one shell command, so & ; ( ) ' " $ and friends need quoting
     adb(serial, "shell", "input", "text", shell_quote(typed.replace(" ", "%s")))
     return [text_content("typed")]
@@ -333,9 +395,221 @@ def tool_open_url(arguments):
     return [text_content("opened")]
 
 
+def control_port(serial):
+    # The emulator's own control channel (gRPC) carries the clipboard; adb has no way to reach it
+    if not serial.startswith("emulator-"):
+        raise Problem("the clipboard tools only work on Androidbox's own instances, not on a connected phone")
+    console = serial.split("-", 1)[1]
+    for values in running_records():
+        if values.get("port.serial") == console and values.get("grpc.port", "").isdigit():
+            return int(values["grpc.port"]), values.get("grpc.token", "")
+    raise Problem("couldn't find this instance's control port. Restart it from the Androidbox window")
+
+
+def hpack_number(value, prefix_bits, first=0):
+    limit = (1 << prefix_bits) - 1
+    if value < limit:
+        return bytes([first | value])
+    out = [first | limit]
+    value -= limit
+    while value >= 128:
+        out.append(value % 128 + 128)
+        value //= 128
+    out.append(value)
+    return bytes(out)
+
+
+def hpack_literal(name, value):
+    # Literal header field without indexing, new name, no Huffman: plain to write and every server takes it
+    name, value = name.encode(), value.encode()
+    return b"\x00" + hpack_number(len(name), 7) + name + hpack_number(len(value), 7) + value
+
+
+def h2_frame(kind, flags, stream, payload=b""):
+    return struct.pack(">I", len(payload))[1:] + bytes([kind, flags]) + struct.pack(">I", stream) + payload
+
+
+def proto_varint(value):
+    out = bytearray()
+    while True:
+        out.append(value & 0x7F | (0x80 if value > 0x7F else 0))
+        value >>= 7
+        if not value:
+            return bytes(out)
+
+
+def read_varint(data, at):
+    value = shift = 0
+    while True:
+        byte = data[at]
+        at += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if not byte & 0x80:
+            return value, at
+
+
+def proto_text(text, number=1):
+    data = text.encode()
+    return proto_varint(number << 3 | 2) + proto_varint(len(data)) + data
+
+
+def proto_text_field(payload, number=1):
+    # The first string field with this number, or "" (protobuf leaves empty strings out altogether)
+    at = 0
+    while at < len(payload):
+        key, at = read_varint(payload, at)
+        kind = key & 7
+        if kind == 0:
+            _, at = read_varint(payload, at)
+        elif kind == 1:
+            at += 8
+        elif kind == 5:
+            at += 4
+        elif kind == 2:
+            size, at = read_varint(payload, at)
+            if key >> 3 == number:
+                return payload[at:at + size].decode("utf-8", "replace")
+            at += size
+        else:
+            raise Problem("the emulator sent a reply this helper can't read")
+    return ""
+
+
+def read_exactly(sock, count):
+    data = b""
+    while len(data) < count:
+        chunk = sock.recv(count - len(data))
+        if not chunk:
+            raise Problem("the emulator closed the connection")
+        data += chunk
+    return data
+
+
+def grpc_call(serial, method, message=b"", timeout=10):
+    # One unary call to the emulator's controller over a bare HTTP/2 connection, so the helper needs
+    # nothing outside the standard library. Returns the reply message's bytes
+    port, token = control_port(serial)
+    fields = [(":method", "POST"), (":scheme", "http"), (":authority", f"127.0.0.1:{port}"),
+              (":path", f"/android.emulation.control.EmulatorController/{method}"),
+              ("content-type", "application/grpc"), ("te", "trailers")]
+    if token:
+        fields.append(("authorization", f"Bearer {token}"))
+    body = b"\x00" + struct.pack(">I", len(message)) + message
+    out = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" + h2_frame(4, 0, 0) + h2_frame(
+        1, 4, 1, b"".join(hpack_literal(name, value) for name, value in fields))
+    # 16 KB is the largest frame every server must take; the text is capped well under the flow window
+    chunks = [body[at:at + 16384] for at in range(0, len(body), 16384)]
+    for number, chunk in enumerate(chunks):
+        out += h2_frame(0, 1 if number == len(chunks) - 1 else 0, 1, chunk)
+    reply = b""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=timeout) as sock:
+            sock.sendall(out)
+            while True:
+                head = read_exactly(sock, 9)
+                kind, flags = head[3], head[4]
+                stream = struct.unpack(">I", head[5:])[0] & 0x7FFFFFFF
+                payload = read_exactly(sock, int.from_bytes(head[:3], "big"))
+                if kind == 4 and not flags & 1:
+                    sock.sendall(h2_frame(4, 1, 0))
+                elif kind == 6 and not flags & 1:
+                    sock.sendall(h2_frame(6, 1, 0, payload))
+                elif kind == 7:
+                    raise Problem("the emulator ended the connection")
+                elif stream == 1 and kind == 3:
+                    raise Problem("the emulator refused the request")
+                elif stream == 1 and kind == 0 and payload:
+                    reply += payload
+                    credit = struct.pack(">I", len(payload))
+                    sock.sendall(h2_frame(8, 0, 0, credit) + h2_frame(8, 0, 1, credit))
+                if stream == 1 and kind in (0, 1) and flags & 1:
+                    break
+    except OSError as error:
+        raise Problem(f"couldn't reach the instance's control port: {error}")
+    if len(reply) < 5:
+        # Only the closing status came back, which is how a wrong token or a failed call looks
+        raise Problem("the emulator turned the request down")
+    return reply[5:5 + struct.unpack(">I", reply[1:5])[0]]
+
+
+CLIPBOARD_LIMIT = 60000
+
+
+def tool_get_clipboard(arguments):
+    serial = resolve(arguments.get("instance"))
+    text = proto_text_field(grpc_call(serial, "getClipboard"))
+    return [text_content(text if text else "(the clipboard is empty)")]
+
+
+def tool_set_clipboard(arguments):
+    serial = resolve(arguments.get("instance"))
+    text = arguments["text"]
+    if len(text.encode()) > CLIPBOARD_LIMIT:
+        raise Problem(f"that's too long for the clipboard tool; keep it under {CLIPBOARD_LIMIT // 1000} KB")
+    grpc_call(serial, "setClipboard", proto_text(text))
+    return [text_content("copied to the clipboard")]
+
+
 def tool_clear_app_data(arguments):
     serial = resolve(arguments.get("instance"))
     return [text_content(adb(serial, "shell", "pm", "clear", arguments["package"]).strip())]
+
+
+def permission_name(name):
+    name = name.strip()
+    return name if "." in name else "android.permission." + name.upper()
+
+
+def pm(serial, *args):
+    sdk = adb(serial, "shell", "getprop", "ro.build.version.sdk").strip()
+    if sdk.isdigit() and int(sdk) < 23:
+        raise Problem("Android before 6.0 grants every permission at install, so there is nothing to change")
+    try:
+        adb(serial, "shell", "pm", *args)
+    except Problem as exc:
+        # Android answers with a whole Java stack trace; the exception line is the part that says why
+        reason = next((line.split(": ", 1)[1] for line in str(exc).splitlines()
+                       if "Exception: " in line), str(exc).splitlines()[0])
+        raise Problem(reason) from None
+
+
+def tool_app_permissions(arguments):
+    serial = resolve(arguments.get("instance"))
+    package = arguments["package"]
+    text = adb(serial, "shell", "dumpsys", "package", package)
+    if f"Package [{package}]" not in text:
+        raise Problem(f"{package} isn't installed")
+    granted, denied, listing = {}, {}, False
+    for line in text.splitlines():
+        found = re.match(r"\s+([\w.]+): granted=(true|false)", line)
+        if found:
+            (granted if found.group(2) == "true" else denied)[found.group(1)] = True
+            listing = False
+        elif line.strip() == "grantedPermissions:":
+            listing = True   # Android 4.1 lists granted ones under this heading instead
+        elif listing and re.match(r"\s+[\w.]+$", line):
+            granted[line.strip()] = True
+        else:
+            listing = False
+    denied = [name for name in denied if name not in granted]
+    lines = ["Granted:"] + ([f"  {name}" for name in sorted(granted)] or ["  none"])
+    lines += ["Not granted:"] + ([f"  {name}" for name in sorted(denied)] or ["  none"])
+    return [text_content("\n".join(lines))]
+
+
+def tool_grant_permission(arguments):
+    serial = resolve(arguments.get("instance"))
+    name = permission_name(arguments["permission"])
+    pm(serial, "grant", arguments["package"], name)
+    return [text_content(f"granted {name} to {arguments['package']}")]
+
+
+def tool_revoke_permission(arguments):
+    serial = resolve(arguments.get("instance"))
+    name = permission_name(arguments["permission"])
+    pm(serial, "revoke", arguments["package"], name)
+    return [text_content(f"took {name} back from {arguments['package']}")]
 
 
 def tool_push_file(arguments):
@@ -404,7 +678,7 @@ TOOLS = [
      "inputSchema": {"type": "object", "required": ["x1", "y1", "x2", "y2"], "properties": {
          **INSTANCE_PROPERTY, "x1": {"type": "integer"}, "y1": {"type": "integer"}, "x2": {"type": "integer"},
          "y2": {"type": "integer"}, "ms": {"type": "integer", "description": "How long the swipe takes."}}}},
-    {"name": "type_text", "description": "Type text into the focused field.",
+    {"name": "type_text", "description": "Type text into the focused field. Non-Latin text and emoji need the Androidbox helper installed on the instance.",
      "inputSchema": {"type": "object", "required": ["text"], "properties": {
          **INSTANCE_PROPERTY, "text": {"type": "string"}}}},
     {"name": "key", "description": "Send a key: BACK, HOME, ENTER, MENU, RECENTS, POWER, DELETE, or any "
@@ -432,10 +706,29 @@ TOOLS = [
     {"name": "open_url", "description": "Open a web address (or any link an app handles) on the device.",
      "inputSchema": {"type": "object", "required": ["url"], "properties": {
          **INSTANCE_PROPERTY, "url": {"type": "string"}}}},
+    {"name": "get_clipboard", "description": "Read the text on the instance's clipboard, for example after "
+                                             "an app's copy button. Androidbox instances only, not phones.",
+     "inputSchema": {"type": "object", "properties": INSTANCE_PROPERTY}},
+    {"name": "set_clipboard", "description": "Put text on the instance's clipboard, ready to paste into an app. "
+                                             "Faster than type_text for long text. Androidbox instances only.",
+     "inputSchema": {"type": "object", "required": ["text"], "properties": {
+         **INSTANCE_PROPERTY, "text": {"type": "string"}}}},
     {"name": "clear_app_data", "description": "Wipe an app's data and cache, as if freshly installed. "
                                               "Destroys its saved state, so only when asked.",
      "inputSchema": {"type": "object", "required": ["package"], "properties": {
          **INSTANCE_PROPERTY, "package": {"type": "string"}}}},
+    {"name": "app_permissions", "description": "List the permissions an app has been granted and the ones it "
+                                               "asked for but doesn't have.",
+     "inputSchema": {"type": "object", "required": ["package"], "properties": {
+         **INSTANCE_PROPERTY, "package": {"type": "string"}}}},
+    {"name": "grant_permission", "description": "Grant an app a runtime permission without the Android prompt, "
+                                                "for example CAMERA or android.permission.POST_NOTIFICATIONS. Android 6 and newer.",
+     "inputSchema": {"type": "object", "required": ["package", "permission"], "properties": {
+         **INSTANCE_PROPERTY, "package": {"type": "string"}, "permission": {"type": "string"}}}},
+    {"name": "revoke_permission", "description": "Take a runtime permission back from an app, to test how it "
+                                                 "copes. Android may stop the app when you do.",
+     "inputSchema": {"type": "object", "required": ["package", "permission"], "properties": {
+         **INSTANCE_PROPERTY, "package": {"type": "string"}, "permission": {"type": "string"}}}},
     {"name": "push_file", "description": "Copy a file from this PC onto the device, for example into "
                                          "/sdcard/Download/.",
      "inputSchema": {"type": "object", "required": ["path", "destination"], "properties": {
@@ -462,7 +755,10 @@ DISPATCH = {
     "tap": tool_tap, "tap_text": tool_tap_text, "swipe": tool_swipe, "type_text": tool_type_text, "key": tool_key,
     "install_apk": tool_install_apk, "launch_app": tool_launch_app, "stop_app": tool_stop_app,
     "list_apps": tool_list_apps, "current_app": tool_current_app, "wait_for_app": tool_wait_for_app, "open_url": tool_open_url,
+    "get_clipboard": tool_get_clipboard, "set_clipboard": tool_set_clipboard,
     "clear_app_data": tool_clear_app_data, "push_file": tool_push_file, "pull_file": tool_pull_file,
+    "app_permissions": tool_app_permissions, "grant_permission": tool_grant_permission,
+    "revoke_permission": tool_revoke_permission,
     "rotate": tool_rotate, "logcat": tool_logcat, "adb": tool_adb,
 }
 

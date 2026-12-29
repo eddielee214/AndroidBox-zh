@@ -2,3 +2,6 @@ __pycache__/
 .venv/
 build/
 dist/
+
+# Claude Code settings and agent worktrees
+.claude/

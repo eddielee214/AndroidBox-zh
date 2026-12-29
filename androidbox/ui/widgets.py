@@ -1,9 +1,9 @@
 import weakref
 
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel,
-                               QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+                               QPushButton, QSizePolicy, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
 from .. import native
 from . import theme
@@ -258,6 +258,7 @@ class InstanceButton(SidebarButton):
     """An instance in the sidebar: a live picture of its screen, its name, and what it's doing."""
 
     power_clicked = Signal()
+    menu_requested = Signal(object)
 
     def __init__(self, instance):
         super().__init__(instance.name)
@@ -272,6 +273,20 @@ class InstanceButton(SidebarButton):
     def power_zone(self):
         # A small start/stop button at the right of the card, so an instance can be started without opening it
         return POWER_ZONE.translated(self.width(), 0)
+
+    def event(self, event):
+        # The card cuts long names short, so its tooltip has the whole name, and the power button says what it does
+        if event.type() == QEvent.Type.ToolTip:
+            if self.state not in ("booting", "stopping") and self.power_zone().contains(QPointF(event.pos())):
+                text = "启动" if self.state in ("off", "crashed") else "停止"
+            else:
+                text = self.instance.name
+            QToolTip.showText(event.globalPos(), text, self)
+            return True
+        return super().event(event)
+
+    def contextMenuEvent(self, event):
+        self.menu_requested.emit(event.globalPos())
 
     def mousePressEvent(self, event):
         self.power_hit = self.hovered and self.state not in ("booting", "stopping") \
@@ -602,6 +617,8 @@ class Modal(QWidget):
         self.footer.setSpacing(8)
         self.footer.addStretch(1)
         self.footer_added = False
+        self.primary = None
+        self.done = False
         parent.installEventFilter(self)
 
     def eventFilter(self, watched, event):
@@ -627,6 +644,9 @@ class Modal(QWidget):
 
         widget.clicked.connect(clicked)
         self.footer.addWidget(widget)
+        # Enter presses the main button. Never a red one: deleting or erasing always takes a click
+        if kind is None:
+            self.primary = widget
         return widget
 
     def cancel(self, text="取消"):
@@ -639,14 +659,25 @@ class Modal(QWidget):
         return self
 
     def keyPressEvent(self, event):
+        if self.done:
+            return
         if event.key() == Qt.Key.Key_Escape and self.dismissable:
             self.close_modal()
+        elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            # A button tabbed to wins, so Enter on Cancel cancels. Otherwise the main action, never a danger one
+            focused = self.focusWidget()
+            target = focused if isinstance(focused, QAbstractButton) and self.isAncestorOf(focused) else self.primary
+            if target is not None and target.isEnabled() and target.isVisible():
+                target.click()
 
     def mousePressEvent(self, event):
         if self.dismissable and not self.card.geometry().contains(event.position().toPoint()):
             self.close_modal()
 
     def close_modal(self):
+        if self.done:
+            return
+        self.done = True
         self.parentWidget().removeEventFilter(self)
         self.closed.emit()
         self.deleteLater()

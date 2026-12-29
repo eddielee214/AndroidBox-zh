@@ -11,7 +11,20 @@ from androidbox import claude, emulator, instances  # noqa: E402
 PLUGIN_HOME = '''# Installed as a Claude Code plugin, so Androidbox's folder isn't next to this script: find it
 DATA = (Path(os.environ["LOCALAPPDATA"]) if os.environ.get("LOCALAPPDATA")
         else Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"))
-HOME = Path(os.environ.get("ANDROIDBOX_HOME") or DATA / "Androidbox")'''
+
+
+def find_home():
+    # Androidbox can be moved to another drive; the default folder keeps a note of where it went
+    if os.environ.get("ANDROIDBOX_HOME"):
+        return Path(os.environ["ANDROIDBOX_HOME"])
+    try:
+        moved = (DATA / "Androidbox" / "location.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        moved = ""
+    return Path(moved) if moved else DATA / "Androidbox"
+
+
+HOME = find_home()'''
 
 text = (claude.TOOL_TEXT.replace("{CONSOLE_PORTS}", repr(list(instances.CONSOLE_PORTS)))
         .replace("{ADB_SERVER_PORT}", emulator.ADB_SERVER_PORT).replace("{HOME_LINE}", PLUGIN_HOME))

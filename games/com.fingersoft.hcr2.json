@@ -1,0 +1,7 @@
+{
+ "package": "com.fingersoft.hcr2",
+ "name": "Hill Climb Racing 2",
+ "works": "no",
+ "android": "36",
+ "notes": "Checks whether it runs on an emulator and closes itself within a second: its startup code looks up the emulator's qemu properties, then exits on purpose. Androidbox doesn't hide the emulator from games."
+}

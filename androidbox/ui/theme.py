@@ -191,7 +191,7 @@ def stylesheet():
         border-left: 3px solid {c["channel_a"]};
         border-right: 3px solid {c["channel_b"]};
     }}
-    QPushButton[kind="link"]:hover, QPushButton[kind="chip"]:hover {{
+    QPushButton[kind="link"]:hover, QPushButton[kind="quiet"]:hover, QPushButton[kind="chip"]:hover {{
         border-left: none;
         border-right: none;
     }}
@@ -310,6 +310,18 @@ def stylesheet():
         padding: 0 8px;
     }}
     QPushButton[kind="link"]:hover {{
+        text-decoration: underline;
+    }}
+    QPushButton[kind="quiet"] {{
+        background: transparent;
+        color: {c["muted"]};
+        font-family: "{Fonts.text}";
+        font-size: 12px;
+        min-height: 22px;
+        padding: 0 8px;
+    }}
+    QPushButton[kind="quiet"]:hover {{
+        color: {c["bright"]};
         text-decoration: underline;
     }}
     QPushButton[kind="chip"] {{

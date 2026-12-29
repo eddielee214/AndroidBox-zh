@@ -1,3 +1,6 @@
+from pathlib import Path
+
+from PySide6.QtCore import QStandardPaths
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit
 
@@ -17,9 +20,37 @@ PLACES = {
     "圣保罗": (-23.5505, -46.6333),
 }
 
+# Where each kind of file picker opens the first time, before it has a folder of its own to remember
+DOWNLOADS = QStandardPaths.StandardLocation.DownloadLocation
+DOCUMENTS = QStandardPaths.StandardLocation.DocumentsLocation
+FIRST_FOLDERS = {"apps": DOWNLOADS, "files": DOWNLOADS, "pulls": DOWNLOADS}
+
+
+def documents():
+    return Path(QStandardPaths.writableLocation(DOCUMENTS))
+
 
 class ScreenActions:
     popped = False
+
+    def folder_for(self, kind, name=""):
+        """The folder a file picker of this kind used last, or a sensible first one, with a file name if given"""
+        saved = self.prefs["folders"].get(kind) if isinstance(self.prefs["folders"], dict) else None
+        if saved and Path(saved).is_dir():
+            folder = Path(saved)
+        else:
+            folder = Path(QStandardPaths.writableLocation(FIRST_FOLDERS.get(kind, DOCUMENTS)))
+        return str(folder / name) if name else str(folder)
+
+    def remember_folder(self, kind, chosen):
+        """Remembers the folder of a picked file, or a picked folder itself, for the next picker of this kind"""
+        if not chosen:
+            return
+        chosen = Path(chosen[0] if isinstance(chosen, list) else chosen)
+        folder = str(chosen if chosen.is_dir() else chosen.parent)
+        folders = self.prefs["folders"] if isinstance(self.prefs["folders"], dict) else {}
+        if folders.get(kind) != folder:
+            self.set_pref("folders", {**folders, kind: folder})
 
     def install_shortcuts(self):
         for keys, action in (("F11", self.toggle_fullscreen), ("Ctrl+Shift+S", self.screenshot),
@@ -61,7 +92,9 @@ class ScreenActions:
             self.live().rotate()
 
     def shake(self):
-        if self.live():
+        if self.live() and self.live().instance.real:
+            self.toast("Androidbox 没法摇晃真实的手机", "text")
+        elif self.live():
             self.live().shake()
             self.toast("正在摇一摇设备")
 
@@ -134,19 +167,31 @@ class ScreenActions:
         self.refresh_tools()
 
     def choose_apps(self):
-        files, _ = QFileDialog.getOpenFileNames(self, "安装应用", "",
+        files, _ = QFileDialog.getOpenFileNames(self, "安装应用", self.folder_for("apps"),
                                                 "Android 应用 (*.apk *.apks *.xapk *.apkm);;所有文件 (*.*)")
-        if files and self.active():
-            self.active().open_files(files)
+        self.remember_folder("apps", files)
+        self.open_picked(files)
 
     def choose_files(self):
-        files, _ = QFileDialog.getOpenFileNames(self, "添加文件到 Android", "", "所有文件 (*.*)")
-        if files and self.active():
+        files, _ = QFileDialog.getOpenFileNames(self, "添加文件到 Download 文件夹", self.folder_for("files"),
+                                                "所有文件 (*.*)")
+        self.remember_folder("files", files)
+        self.open_picked(files)
+
+    def open_picked(self, files):
+        if not files:
+            return
+        if self.active():
             self.active().open_files(files)
+        else:
+            self.toast("请先选择一个实例 然后再添加一次文件", "bad")
 
     def choose_location(self):
         controller = self.live()
         if not controller:
+            return
+        if controller.instance.real:
+            self.toast("你的手机用的是它自己的 GPS 所以 Androidbox 不能设置它的位置", "text")
             return
         modal = Modal(self.dialog_parent(), "设置位置", "应用会把这里当作设备的 GPS 位置")
         place = QComboBox()

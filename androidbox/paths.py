@@ -47,6 +47,7 @@ DOWNLOADS = HOME / "downloads"
 
 AVD_HOME = DATA / "avd"
 LOGS = DATA / "logs"
+DOWNLOAD_LOG = LOGS / "downloads.log"
 PROFILES = DATA / "profiles"
 PROFILE_STATE = DATA / "profile.json"
 LEGACY_KEYMAPS = DATA / "keymaps"

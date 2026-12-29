@@ -1,11 +1,12 @@
 import json
 
-from . import native, paths, profiles
+from . import native, paths, profiles, system
 
 LOCAL = {
     "selected": None,
-    # On Linux new versions come with the system or its package manager, so Androidbox doesn't nag about GitHub
-    "check_updates": native.WINDOWS,
+    # On by default where Androidbox can update itself. A Linux copy it can't replace (SparkOS's, or one run from
+    # source) gets new versions from the system or git, so it doesn't nag about GitHub
+    "check_updates": native.WINDOWS or system.can_update(),
     "auto_update": True,
     "skipped_version": "",
     "seen_version": "",
@@ -21,6 +22,15 @@ LOCAL = {
     # The shared game list, read from GitHub once a day, and the games whose setup was already offered
     "game_list": True,
     "game_list_offered": [],
+    # Off unless you turn it on: note how long games are played and whether they crash, to draft their entries
+    "game_list_drafts": False,
+    # Where the main window was and how big, and the last folder each kind of file picker used
+    "window_geometry": "",
+    "folders": {},
+    # Remote play: off until it's turned on, which also makes the key that goes in the link
+    "remote_play": False,
+    "remote_key": "",
+    "remote_port": 5190,
 }
 
 PROFILE = {

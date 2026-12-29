@@ -7,15 +7,15 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QStandardPaths, Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QEvent, QPoint, QRect, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMainWindow,
                                QMenu, QPlainTextEdit, QScrollArea, QStackedWidget, QSystemTrayIcon, QVBoxLayout,
                                QWidget)
 
-from .. import (VERSION, browser, claude, diagnostics, emulator, gamelist, installer, instances, keymap, macros, native,
-                paths, profiles, relocate, settings, system, updates)
-from ..hotkeys import Hotkeys
+from .. import (VERSION, browser, claude, diagnostics, emulator, gamelist, installer, instances, keymap, macros,
+                mirror, native, paths, profiles, relocate, settings, system, updates)
+from ..hotkeys import DECLINED, UNSUPPORTED, Hotkeys
 from . import tasks
 from .controller import Controller, plural
 from .host import ScreenActions
@@ -23,7 +23,9 @@ from .pages import (ControlsPage, GameListPage, InstancesPage, LibraryPage, Macr
                     ScreenPage, SettingsPage, SetupPage, app_name, show_text)
 from . import fun
 from .palette import Palette
+from .phone import PhoneView
 from .popout import PopoutWindow
+from .remote import RemotePlay, show_link
 from . import theme
 from .theme import COLORS, ICONS, Fonts, stylesheet
 from .widgets import (STATE_WORDS, STATUS_COLORS, InstanceButton, Modal, NavButton, ProfileButton, TabButton, Toast,
@@ -45,14 +47,21 @@ GLOBAL_PAGES = ("instances", "profile", "gamelist")
 HEADER_DETAIL_WIDTHS = (120, 240)
 
 UPDATE_CHECK_HOURS = 6
+
+
+def update_permission():
+    if native.WINDOWS:
+        return "Windows 可能会先请求权限"
+    install = system.linux_install()
+    # Installed under /usr, the update runs as root through pkexec
+    return "因为它是为所有用户安装的 会先要求输入你的密码" \
+        if install and install[0] == "system" else ""
+
+
 STATES = {"on": "运行中", "booting": "正在启动…", "stopping": "正在关机…", "crashed": "意外停止"}
 BACKUP_FILTER = "Androidbox 备份 (*.androidbox)"
 LAYOUT_FILTER = "游戏键位 (*.json)"
 PROFILE_FILTER = f"Androidbox 档案 (*{profiles.EXTENSION})"
-
-
-def documents():
-    return Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation))
 
 
 class MainWindow(QMainWindow, ScreenActions):
@@ -64,11 +73,15 @@ class MainWindow(QMainWindow, ScreenActions):
         self.setMinimumSize(980, 660)
         profiles.start()
         self.prefs = settings.load()
+        if self.prefs["window_geometry"]:
+            # Qt moves a window saved on a monitor that is gone back onto one that is there
+            self.restoreGeometry(QByteArray.fromBase64(self.prefs["window_geometry"].encode()))
         installer.set_mirrors(self.prefs["mirrors"])
         if self.prefs["claude_access"]:
             claude.enable()
         self.instances = instances.load()
         self.controllers = {}
+        self.remote = RemotePlay(self)
         self.instance_buttons = {}
         self.popouts = {}
         self.deleting = set()
@@ -87,6 +100,8 @@ class MainWindow(QMainWindow, ScreenActions):
         self.offered_update = None
         self.update_timer = QTimer(self, interval=UPDATE_CHECK_HOURS * 3600 * 1000, timeout=self.check_for_updates)
         self.hotkeys = Hotkeys(QApplication.instance())
+        self.hotkeys.refused.connect(self.hotkeys_answered)
+        self.announce_hotkeys = False
         self.konami_listening = False
         self.listen_for_konami(True)
         tasks.relay.on_error = self.report
@@ -109,6 +124,8 @@ class MainWindow(QMainWindow, ScreenActions):
         root.addWidget(main, 1)
         self.toaster = Toast(central)
         self.offer = Offer(central)
+        # The game in front of each instance and since when, while drafting game list entries is on
+        self.sessions = {}
         self.fault = None
         self.fault_parts = (central, main)
         self.stack.currentChanged.connect(lambda _: self.fault and self.fault.update())
@@ -225,6 +242,12 @@ class MainWindow(QMainWindow, ScreenActions):
         self.power = button("启动 Android", self.toggle_power)
         self.power_area = column(self.status, self.power, spacing=0)
         layout.addWidget(self.power_area)
+        work = button("作者的其他作品", lambda: QDesktopServices.openUrl(QUrl("https://wolklaw.dev")), kind="quiet")
+        work.setToolTip("打开 wolklaw.dev")
+        thank = button("感谢作者", lambda: QDesktopServices.openUrl(QUrl("https://paypal.me/Wolklaw")),
+                       kind="quiet")
+        thank.setToolTip("打开 PayPal")
+        layout.addWidget(row(None, work, thank, None, margins=(0, 4, 0, 0)))
         return self.sidebar
 
     def build_header(self):
@@ -344,13 +367,36 @@ class MainWindow(QMainWindow, ScreenActions):
         controller.macros_changed.connect(lambda: self.macros_changed(controller))
         controller.image_missing.connect(lambda: self.get_image(controller))
         controller.notify.connect(self.toast)
+        controller.android_notification.connect(lambda found: self.show_android_notification(controller, found))
         item = InstanceButton(instance)
         item.clicked.connect(lambda: self.select(instance.id))
         item.power_clicked.connect(lambda: self.toggle_controller(controller))
+        item.menu_requested.connect(lambda where: self.instance_menu(controller, where))
         self.instance_buttons[instance.id] = item
         self.instance_list.addWidget(item)
         self.fit_instance_list()
         return controller
+
+    def instance_menu(self, controller, where):
+        """Right-click on an instance in the sidebar: the things people do to one without opening it first"""
+        instance = controller.instance
+        busy = controller.state in ("booting", "stopping")
+        off = controller.state in ("off", "crashed")
+        menu = QMenu(self)
+
+        def opened(page):
+            self.select(instance.id)
+            self.show_page(page)
+
+        menu.addAction("启动" if off else "停止", lambda: self.toggle_controller(controller)).setEnabled(not busy)
+        menu.addAction("在独立窗口中打开", lambda: self.pop_out(controller))
+        menu.addAction("设置", lambda: opened("settings"))
+        if not instance.real:
+            menu.addAction("克隆", lambda: self.clone_instance(controller)).setEnabled(off)
+            menu.addAction("备份…", lambda: self.back_up(controller)).setEnabled(off)
+        menu.addSeparator()
+        menu.addAction("移除" if instance.real else "删除…", lambda: self.delete_instance(controller))
+        menu.exec(where)
 
     def remove_controller(self, controller):
         controller.timer.stop()
@@ -405,7 +451,9 @@ class MainWindow(QMainWindow, ScreenActions):
         self.page = name
         self.listen_for_konami(name == "instances")
         page = self.pages[name]
-        if name in GLOBAL_PAGES:
+        if name == "library":
+            page.visit(controller)
+        elif name in GLOBAL_PAGES:
             page.refresh()
         elif name == "screen":
             page.refresh(controller, controller.instance.id in self.popouts)
@@ -485,6 +533,8 @@ class MainWindow(QMainWindow, ScreenActions):
             detail, Qt.TextElideMode.ElideMiddle, min(room, longest)))
 
     def controller_changed(self, controller):
+        if controller.state != "on":
+            self.track_play(controller)
         item = self.instance_buttons.get(controller.instance.id)
         if item:
             item.set_state(controller.state)
@@ -492,17 +542,20 @@ class MainWindow(QMainWindow, ScreenActions):
         if popout:
             popout.refresh()
         if self.page == "instances":
-            self.pages["instances"].refresh()
+            self.pages["instances"].catch_up()
             self.update_header()
         if controller is self.active():
             self.update_power()
             self.update_header()
-            if self.page in ("screen", "settings", "macros", "controls", "library"):
+            if self.page == "library":
+                self.pages["library"].catch_up(controller)
+            elif self.page in ("screen", "settings", "macros", "controls"):
                 self.show_page(self.page)
         self.update_live()
         self.update_mirrors()
 
     def app_changed(self, controller):
+        self.track_play(controller)
         self.offer_game_setup(controller)
         if controller is self.active():
             self.update_header()
@@ -516,10 +569,15 @@ class MainWindow(QMainWindow, ScreenActions):
             popout.refresh_tools()
 
     def macros_changed(self, controller):
-        if controller is self.active():
+        active = self.active()
+        if controller is active:
             if self.page == "macros":
                 self.pages["macros"].refresh(controller)
             self.refresh_tools()
+        elif active and self.page == "macros" and active.instance.group and controller in self.in_group(
+                active.instance.group):
+            # The page shows whether a macro is still playing anywhere in the group
+            self.pages["macros"].refresh(active)
         popout = self.popouts.get(controller.instance.id)
         if popout:
             popout.refresh_tools()
@@ -540,10 +598,15 @@ class MainWindow(QMainWindow, ScreenActions):
             claude.enable() if value else claude.disable()
         if key == "game_list":
             self.game_list_nav.setVisible(value)
+        if key in ("game_list", "game_list_drafts"):
+            for controller in self.controllers.values():
+                self.track_play(controller)
         if key == "sync_input":
             self.update_mirrors()
         if key == "close_to_tray":
             self.update_tray()
+        if key in ("remote_play", "remote_port"):
+            self.remote.apply()
         if key == "always_on_top":
             self.apply_always_on_top()
         self.refresh_tools()
@@ -736,7 +799,7 @@ class MainWindow(QMainWindow, ScreenActions):
             return
         self.offered_update = release.version
         modal = Modal(self.dialog_parent(), f"Androidbox {release.version} 已准备好",
-                      f"Androidbox 会保存你的 Android 安装更新后重新打开 Windows 可能会先请求权限 {self.notes_for(release)}")
+                      f"Androidbox 会保存你的 Android 安装更新后重新打开 {update_permission()}{self.notes_for(release)}")
         modal.action("以后再说", kind="secondary")
         modal.action("重启并更新", self.install_update)
         modal.open()
@@ -753,20 +816,28 @@ class MainWindow(QMainWindow, ScreenActions):
         progress = Progress(self.dialog_parent(), f"正在更新到 Androidbox {release.version}",
                             "正在保存你的 Android 然后安装 Androidbox 会自动重新打开")
         progress.update_progress("正在保存你的 Android…", 1.0)
-        system.install_update(file)
+        try:
+            system.install_update(file)
+        except (OSError, ValueError) as error:
+            self.pending_update = None
+            progress.done("更新无法开始", f"{error} 请改从 GitHub 下载")
+            return
         self.quit_app(patience=25, progress=progress)
 
     def export_controls(self, package):
-        file, _ = QFileDialog.getSaveFileName(self, "导出游戏键位", str(documents() / f"{package}.json"),
+        file, _ = QFileDialog.getSaveFileName(self, "导出游戏键位", self.folder_for("controls", f"{package}.json"),
                                               LAYOUT_FILTER)
         if file:
+            self.remember_folder("controls", file)
             keymap.export(package, file)
             self.toast(f"布局已保存到 {Path(file).name}", "good")
 
     def import_controls(self, package):
-        file, _ = QFileDialog.getOpenFileName(self, "导入游戏键位", str(documents()), LAYOUT_FILTER)
+        file, _ = QFileDialog.getOpenFileName(self, "导入游戏键位", self.folder_for("controls"),
+                                              LAYOUT_FILTER)
         if not file:
             return
+        self.remember_folder("controls", file)
         try:
             count = keymap.import_layout(package, file)
         except (OSError, ValueError, TypeError, KeyError):
@@ -853,23 +924,29 @@ class MainWindow(QMainWindow, ScreenActions):
                  lambda error: progress.done("下载已停止", f"{error} 再次启动实例即可继续下载"))
 
     def back_up(self, controller):
+        if controller.instance.real:
+            self.toast("这只适用于 Androidbox 自己的实例 不适用于连接的手机")
+            return
         instance = controller.instance
         if controller.state not in ("off", "crashed"):
             self.toast(f"备份前请先停止 {instance.name}")
             return
         file, _ = QFileDialog.getSaveFileName(self, "备份实例",
-                                              str(documents() / f"{instance.name} 备份.androidbox"), BACKUP_FILTER)
+                                              self.folder_for("backups", f"{instance.name} 备份.androidbox"),
+                                              BACKUP_FILTER)
         if not file:
             return
+        self.remember_folder("backups", file)
         progress = Progress(self.dialog_parent(), "正在备份", f"正在把 {instance.name} 保存到 {Path(file).name}")
         self.run(lambda: instances.backup(instance, file, self.byte_progress(progress)),
                  lambda _: progress.done("备份已保存", f"{instance.name} 已保存到 {file} 随时可以在 全部实例 里恢复"),
                  lambda error: progress.done("备份失败", str(error)))
 
     def restore_backup(self):
-        file, _ = QFileDialog.getOpenFileName(self, "恢复备份", str(documents()), BACKUP_FILTER)
+        file, _ = QFileDialog.getOpenFileName(self, "恢复备份", self.folder_for("backups"), BACKUP_FILTER)
         if not file:
             return
+        self.remember_folder("backups", file)
         try:
             slot = instances.free_slot(self.instances)
         except RuntimeError as error:
@@ -950,6 +1027,118 @@ class MainWindow(QMainWindow, ScreenActions):
         name.setFocus()
         name.selectAll()
 
+    def connect_phone(self):
+        """Adds the user's own phone, over USB or Wi-Fi, as an instance that shows and controls its screen"""
+        try:
+            instances.free_slot(self.instances)
+        except RuntimeError as error:
+            self.toast(str(error), "bad")
+            return
+        modal = Modal(self.dialog_parent(), "连接你的手机",
+                      "在这里显示手机画面 并能用鼠标 键盘 键位 手柄和宏操作它 请在手机的开发者选项里打开 USB 调试 插上数据线 手机询问时允许这台电脑", width=480)
+        found = QComboBox()
+        status = label("正在查找手机…", "Small", wrap=True)
+        known = {instance.device for instance in self.instances if instance.real}
+
+        def look():
+            found.clear()
+            status.setText("正在查找手机…")
+
+            def listed(phones):
+                found.clear()
+                for serial, state, name in phones:
+                    if serial in known:
+                        continue
+                    note = {"device": "", "unauthorized": "  (请在手机上允许这台电脑 然后重新查找)",
+                            "offline": "  (离线 请拔掉再插上)"}.get(state, f"  ({state})")
+                    found.addItem(f"{name}  ·  {serial}{note}", (serial, state, name))
+                status.setText("" if found.count() else "还没找到手机 请检查数据线并确认 USB 调试已打开 或者在下面通过 Wi-Fi 连接")
+
+            self.run(mirror.devices, listed, lambda _: status.setText("adb 无法列出手机"))
+
+        modal.add(label("通过 USB", "Section"))
+        modal.add(row(found, button("重新查找", look, kind="secondary")))
+        modal.add(status)
+        modal.add(label("通过 Wi-Fi", "Section"))
+        modal.add(label("在手机上打开 开发者选项 再打开 无线调试 输入它显示的地址 第一次使用时 点 使用配对码配对设备 并把那个地址和配对码也填上",
+                        "Small", wrap=True))
+        address = QLineEdit()
+        address.setPlaceholderText("地址 比如 192.168.1.20:41235")
+        pairing = QLineEdit()
+        pairing.setPlaceholderText("配对地址(仅第一次)")
+        code = QLineEdit()
+        code.setPlaceholderText("配对码")
+        code.setMaxLength(6)
+        code.setFixedWidth(90)
+        modal.add(address)
+        modal.add(row(pairing, code))
+        wifi_status = label("", "Small", wrap=True)
+        wifi_status.hide()
+        modal.add(wifi_status)
+        modal.cancel()
+        adding = []
+
+        def add():
+            if adding:
+                return False
+            wifi = address.text().strip()
+            if not wifi and pairing.text().strip():
+                wifi_status.setText("还要在上面的框里填 无线调试 主界面显示的地址 它的端口和配对端口不一样")
+                wifi_status.show()
+                return False
+            if not wifi and not found.currentData():
+                status.setText("选一台手机 或者输入它的 Wi-Fi 地址")
+                return False
+            if not wifi and found.currentData()[1] != "device":
+                status.setText("手机还没有允许这台电脑 请在手机上点 允许 然后重新查找")
+                return False
+            adding.append(True)
+            status.setText("正在连接…")
+
+            def work():
+                if wifi:
+                    if pairing.text().strip() and code.text().strip():
+                        ok, message = mirror.pair(pairing.text(), code.text())
+                        if not ok:
+                            raise OSError(f"配对失败 {message}")
+                    ok, message = mirror.connect(wifi)
+                    if not ok:
+                        raise OSError(f"无法连接 {message}")
+                    serial = wifi if ":" in wifi else f"{wifi}:5555"
+                    name = next((name for found_serial, _, name in mirror.devices() if found_serial == serial),
+                                "Phone")
+                else:
+                    serial, _, name = found.currentData()
+                size = mirror.screen_size(serial)
+                if not size:
+                    raise OSError("手机没有报告屏幕尺寸 请解锁后重试")
+                return serial, name, size
+
+            def done(result):
+                adding.clear()
+                serial, name, (width, height, density) = result
+                modal.close_modal()
+                instance = instances.create(self.instances, name, device=serial, width=width, height=height,
+                                            density=density, block_ads=False)
+                self.add_controller(instance)
+                self.select(instance.id)
+                self.toast(f"已添加 {instance.name} 启动它就能看到画面", "good")
+
+            def failed(error):
+                adding.clear()
+                status.setText("")
+                (wifi_status if wifi else status).setText(str(error))
+                if wifi:
+                    wifi_status.show()
+
+            wifi_status.hide()
+            self.run(work, done, failed)
+            return False
+
+        modal.action("添加手机", add)
+        modal.open()
+        look()
+
     def choose_default_storage(self):
         folder = QFileDialog.getExistingDirectory(self, "新实例的默认位置",
                                                   self.prefs["default_storage_path"] or str(Path.home()))
@@ -978,24 +1167,30 @@ class MainWindow(QMainWindow, ScreenActions):
         return field, row(field, choose, default)
 
     def create_instance(self, name, display="Phone", api=installer.DEFAULT_API, preset=None,
-                        disk=instances.DISK_SIZES[0], storage_path=""):
+                        disk=instances.DISK_SIZES[0], storage_path="", select=True, **chosen):
         if preset:
             hardware = {key: preset[key] for key in profiles.PRESET_FIELDS if key in preset}
             if hardware.get("api") not in installer.ANDROID_VERSIONS:
                 hardware.pop("api", None)
         else:
-            width, height, density = instances.RESOLUTIONS[display]
-            cores, ram = system.suggested_hardware()
-            hardware = {"width": width, "height": height, "density": density, "api": api, "disk": disk,
-                        "cores": cores, "ram": ram}
+            hardware = instances.new_hardware(display, api, disk, **chosen)
         if storage_path:
             hardware["storage_path"] = storage_path
-        instance = instances.create(self.instances, name.strip() or "Android", **hardware)
+        try:
+            instance = instances.create(self.instances, name.strip() or "Android", **hardware)
+        except RuntimeError as error:
+            self.toast(str(error), "bad")
+            return None
         self.add_controller(instance)
-        self.select(instance.id)
+        if select:
+            self.select(instance.id)
         self.toast(f"已创建 {instance.name} 第一次启动会稍慢一些", "good")
+        return instance
 
     def clone_instance(self, controller):
+        if controller.instance.real:
+            self.toast("这只适用于 Androidbox 自己的实例 不适用于连接的手机")
+            return
         if controller.state not in ("off", "crashed"):
             self.toast(f"克隆前请先停止 {controller.instance.name}")
             return
@@ -1012,7 +1207,11 @@ class MainWindow(QMainWindow, ScreenActions):
             self.pages["instances"].refresh()
             self.toast(f"已创建 {copy.name}", "good")
 
-        self.run(lambda: instances.clone(controller.instance, slot), cloned)
+        def failed(error):
+            reason = "磁盘已满" if getattr(error, "errno", None) == 28 else str(error)
+            self.toast(f"无法克隆 {controller.instance.name} {reason}", "bad")
+
+        self.run(lambda: instances.clone(controller.instance, slot), cloned, failed)
 
     def delete_instance(self, controller):
         instance = controller.instance
@@ -1031,15 +1230,22 @@ class MainWindow(QMainWindow, ScreenActions):
 
             def erased(_=None):
                 self.deleting.discard(instance.id)
-                self.toast(f"已删除 {instance.name}", "good")
+                if not instance.real and instance.folder.exists():
+                    # Usually another program still has a file open. The instance is gone from the list either way
+                    self.toast(f"已删除 {instance.name} 但它的一些文件还在 {instance.folder} 等没有程序在用时请自己删掉那个文件夹", "bad")
+                    return
+                self.toast(f"{'Removed' if instance.real else 'Deleted'} {instance.name}", "good")
 
             popout = self.popouts.get(instance.id)
             if popout:
                 popout.close()
-            self.toast(f"正在删除 {instance.name}…")
+            self.toast(f"{'Removing' if instance.real else 'Deleting'} {instance.name}…")
             controller.stop(then=stopped)
 
-        confirm(self.dialog_parent(), f"删除 {instance.name}", "这会移除该实例及其所有应用和数据 此操作无法撤销", "删除", delete, danger=True)
+        if instance.real:
+            confirm(self.dialog_parent(), f"移除 {instance.name} 吗", "Androidbox 不再显示这台手机 并把它从列表里去掉 手机上的任何东西都不会动", "移除", delete, danger=True)
+            return
+        confirm(self.dialog_parent(), f"删除 {instance.name}", "这会移除该实例及其所有应用和数据 此操作无法撤销", "Delete", delete, danger=True)
 
     def rename(self, controller, text):
         text = text.strip()
@@ -1055,6 +1261,8 @@ class MainWindow(QMainWindow, ScreenActions):
 
     def update_live(self):
         # Pictures and meters in the sidebar cards, the header and the instance grid, without rebuilding any
+        if self.unseen():
+            return
         for key, item in self.instance_buttons.items():
             controller = self.controllers.get(key)
             if controller:
@@ -1115,9 +1323,10 @@ class MainWindow(QMainWindow, ScreenActions):
 
         if controller:
             for name in ("screen", "controls", "macros", "library", "settings"):
-                add(f"前往{PAGES[name][1]}", "页面", lambda name=name: self.show_page(name))
-        add("前往全部实例", "页面", lambda: self.select(None))
-        add("前往档案", "页面", lambda: self.show_page("profile"))
+                add(f"前往{PAGES[name][1]}", "Page", lambda name=name: self.show_page(name))
+        add("前往全部实例", "Page", lambda: self.select(None))
+        add("前往档案", "Page", lambda: self.show_page("profile"))
+        add("远程游玩", "设置", lambda: show_link(self) if self.remote.running else self.select(None))
         if self.prefs["game_list"]:
             add("前往游戏列表", "页面", lambda: self.show_page("gamelist"))
         for other in self.controllers.values():
@@ -1127,6 +1336,7 @@ class MainWindow(QMainWindow, ScreenActions):
                 add(f"启动 {name}", "实例", other.start)
             elif other.state == "on":
                 add(f"停止 {name}", "实例", other.stop)
+                add(f"重启 {name}", "实例", other.restart)
         for title, method, needs_live in (
                 ("截图", "screenshot", True), ("录屏", "toggle_video", True),
                 ("旋转屏幕", "rotate", True), ("全屏", "toggle_fullscreen", False),
@@ -1240,10 +1450,11 @@ class MainWindow(QMainWindow, ScreenActions):
     def collect_diagnostics(self, controller):
         instance = controller.instance
         file, _ = QFileDialog.getSaveFileName(self, "保存诊断信息",
-                                              str(documents() / f"{instance.name} 诊断信息.zip"),
+                                              self.folder_for("diagnostics", f"{instance.name} 诊断信息.zip"),
                                               "Zip 文件 (*.zip)")
         if not file:
             return
+        self.remember_folder("diagnostics", file)
         self.toast("正在收集诊断信息…")
 
         def done(problems):
@@ -1332,8 +1543,7 @@ class MainWindow(QMainWindow, ScreenActions):
         field.setMaxLength(profiles.NAME_LIMIT)
         modal.add(field)
         modal.cancel()
-        confirm_button = modal.action(action, lambda: submit(field.text()))
-        field.returnPressed.connect(confirm_button.click)
+        modal.action(action, lambda: submit(field.text()))
         modal.open()
         field.setFocus()
         field.selectAll()
@@ -1399,7 +1609,8 @@ class MainWindow(QMainWindow, ScreenActions):
             self.show_page(self.page)
 
     def watch_profile(self):
-        if any(phone.editing for phone in self.phones()):
+        # Looked at again as soon as the window is back, so nothing is missed
+        if self.unseen() or any(phone.editing for phone in self.phones()):
             return
         if profiles.changed_outside():
             self.reload_profile()
@@ -1469,16 +1680,18 @@ class MainWindow(QMainWindow, ScreenActions):
         confirm(self.dialog_parent(), f"删除 {name}", f"这会移除它的 {layouts} 个游戏布局 {saved} 个宏和 {presets} 个预设 此操作无法撤销 {note}", "删除", delete, danger=True)
 
     def export_profile(self, name):
-        file, _ = QFileDialog.getSaveFileName(self, "导出档案", str(documents() / f"{name}{profiles.EXTENSION}"),
+        file, _ = QFileDialog.getSaveFileName(self, "导出档案", self.folder_for("profiles", f"{name}{profiles.EXTENSION}"),
                                               PROFILE_FILTER)
         if file:
+            self.remember_folder("profiles", file)
             profiles.export(name, file)
             self.toast(f"已把 {name} 保存到 {Path(file).name}", "good")
 
     def import_profile(self):
-        file, _ = QFileDialog.getOpenFileName(self, "导入档案", str(documents()), PROFILE_FILTER)
+        file, _ = QFileDialog.getOpenFileName(self, "导入档案", self.folder_for("profiles"), PROFILE_FILTER)
         if not file:
             return
+        self.remember_folder("profiles", file)
         try:
             name = profiles.import_profile(file)
         except (OSError, ValueError) as error:
@@ -1540,6 +1753,50 @@ class MainWindow(QMainWindow, ScreenActions):
         for controller in self.controllers.values():
             controller.start()
 
+    def groups(self):
+        return sorted({c.instance.group for c in self.controllers.values() if c.instance.group}, key=str.lower)
+
+    def in_group(self, group):
+        return [c for c in self.controllers.values() if c.instance.group.lower() == group.lower()]
+
+    def start_group(self, group):
+        for controller in self.in_group(group):
+            controller.start()
+
+    def stop_group(self, group):
+        for controller in self.in_group(group):
+            controller.stop()
+
+    def play_macro_on_group(self, group, macro):
+        playing, skipped = [], []
+        for controller in self.in_group(group):
+            reason = controller.macro_problem(macro)
+            if reason:
+                skipped.append(f"{controller.instance.name} ({reason})")
+            else:
+                controller.play_macro(macro)
+                playing.append(controller)
+        if not playing:
+            self.toast(f"{macro['name']} 没有播放 " + ", ".join(skipped), "bad")
+            return
+        text = f"正在 {group} 的 {plural(len(playing), '个实例')}上播放 {macro['name']}"
+        self.toast(text + (" 已跳过 " + ", ".join(skipped) if skipped else ""), "text" if skipped else "good")
+
+    def stop_macro_on_group(self, group, name):
+        for controller in self.in_group(group):
+            if controller.playing == name:
+                controller.stop_macro()
+
+    def set_group(self, controller, text):
+        text = " ".join(text.split())
+        if text == controller.instance.group:
+            return
+        # The same group typed another way joins it rather than starting a second one
+        text = next((group for group in self.groups() if group.lower() == text.lower()), text)
+        self.set_automation(controller, group=text)
+        if self.page == "instances":
+            self.show_page("instances")
+
     def apply_template(self, package, name):
         def apply():
             keymap.save(package, keymap.template(name))
@@ -1586,6 +1843,23 @@ class MainWindow(QMainWindow, ScreenActions):
         self.run(lambda: controller.emulator.open_url(gamelist.play_link(package)), opened,
                  lambda error: self.toast(f"Google Play 没有打开 {error}", "bad"))
 
+    def create_for_game(self, package):
+        # A new instance with the setup the game list suggests for this game, within what this PC has
+        listed = gamelist.entry(package)
+        if not listed or not listed.get("instance"):
+            return
+        settings, less = gamelist.instance_settings(listed)
+        taken = {controller.instance.name.lower() for controller in self.controllers.values()}
+        name = listed["name"][:instances.NAME_LIMIT].strip()
+        number = 2
+        while name.lower() in taken:
+            suffix = f" {number}"
+            name = listed["name"][:instances.NAME_LIMIT - len(suffix)].strip() + suffix
+            number += 1
+        instance = self.create_instance(name, **settings)
+        if instance and less:
+            self.toast(f"已创建 {instance.name} {' 和 '.join(less)}已按这台电脑能腾出的最大值设置", "good")
+
     def use_game_setup(self, controller, package):
         listed = gamelist.entry(package)
         if not listed:
@@ -1610,44 +1884,127 @@ class MainWindow(QMainWindow, ScreenActions):
         else:
             apply()
 
-    def share_to_game_list(self, controller, package, name):
+    def track_play(self, controller):
+        # With drafts on, a game's time in front is noted when it leaves, with any crash Android logged meanwhile
+        key = controller.instance.id
+        drafting = self.prefs["game_list"] and self.prefs["game_list_drafts"]
+        package = controller.package if controller.state == "on" and drafting else None
+        current = self.sessions.get(key)
+        if current and current[0] == package:
+            return
+        self.sessions.pop(key, None)
+        if current:
+            self.end_play(controller, *current)
+        if package and gamelist.PACKAGE.match(package):
+            self.sessions[key] = (package, time.monotonic())
+
+    def end_play(self, controller, package, started):
+        seconds = time.monotonic() - started
+        api = controller.instance.api
+        alive = controller.on
+        known = controller.apps
+
+        def look():
+            # Only apps you installed count: the launcher, Settings and Google Play come with Android
+            # The Apps page's list can predate a game installed since, so a game missing from it is looked up
+            apps = known if known and package in known or not alive else controller.emulator.apps()
+            apps = apps or []
+            crashes = gamelist.crash_lines(controller.emulator.crash_log(), package) if alive else []
+            return package in apps, crashes
+
+        def noted(result):
+            installed, crashes = result
+            if not installed:
+                return
+            record = gamelist.record_play(package, api, seconds, crashes)
+            if not (self.prefs["game_list"] and self.prefs["game_list_drafts"]) or record.get("offered") \
+                    or not gamelist.worth_reporting(record) or self.offer.isVisible():
+                return
+            gamelist.mark(package, api, "offered")
+            listed = gamelist.entry(package)
+            name = listed["name"] if listed else app_name(package)
+            self.offer.show_offer(f"游戏列表还没写 {name} 在 {gamelist.android_name(api)} 上运行得怎么样 要把你看到的加进去吗", "起草",
+                                  lambda: self.share_to_game_list(api, package, name, record))
+
+        self.run(look, noted, lambda _: None)
+
+    def share_to_game_list(self, api, package, name, record=None):
         modal = Modal(self.dialog_parent(), "分享到游戏列表",
-                      "生成一个文件 记录这个游戏在这里的运行情况 帧率和键位 用来添加到 GitHub 上的游戏列表 请只分享你亲自测试过的内容", width=520)
+                      "生成一个条目 写上这个游戏在这里运行得怎么样 它的帧率和键位 提交到 GitHub 上的游戏列表 只分享你自己确认过的内容"
+                      + (" Androidbox 已经填好了你玩的时候它看到的情况 不对的地方请修改"
+                         if record else ""), width=520)
         title = QLineEdit(name)
         title.setMaxLength(gamelist.NAME_LIMIT)
         works = QComboBox()
         for value, words in gamelist.WORKS.items():
             works.addItem(words, value)
-        notes = QLineEdit()
+        notes = QLineEdit(gamelist.guess_notes(record) if record else "")
         notes.setMaxLength(gamelist.NOTES_LIMIT)
         notes.setPlaceholderText("值得一提的内容 需要改的设置 哪些功能不能用")
+        if record:
+            works.setCurrentIndex(works.findData(gamelist.guess_works(record)))
+        # The instance it ran on can go in as a suggestion, when that is the one on this Android version
+        here = self.active()
+        suggestion = gamelist.suggestion_from(here.instance) if here and not here.instance.real \
+            and here.instance.api == api else None
+        suggest = QComboBox()
+        suggest.addItem("不建议实例", None)
+        if suggestion:
+            words = gamelist.instance_summary({"instance": suggestion})
+            suggest.addItem(f"建议使用 {here.instance.name} 的配置 {words}", suggestion)
         modal.add(label("名称", "Section"))
         modal.add(title)
-        modal.add(label(f"在 {gamelist.android_name(controller.instance.api)} 上的运行情况", "Section"))
+        modal.add(label(f"在 {gamelist.android_name(api)} 上运行得怎么样", "Section"))
         modal.add(works)
         modal.add(label("备注", "Section"))
         modal.add(notes)
+        if suggestion:
+            modal.add(label("实例", "Section"))
+            modal.add(suggest)
         modal.cancel()
 
-        def save():
+        def made():
             entry = gamelist.entry_for(package, title.text() or name, works.currentData(), notes.text(),
-                                       android=controller.instance.api, fps=profiles.game(package).get("fps", 0))
+                                       android=api, fps=profiles.game(package).get("fps", 0),
+                                       instance=suggest.currentData())
             wrong = gamelist.problems(entry)
             if wrong:
                 self.toast(wrong[0], "bad")
-                return
+                return None
+            return entry
+
+        def finished():
+            gamelist.mark(package, api, "done")
+            if self.page == "gamelist":
+                self.show_page("gamelist")
+
+        def send():
+            entry = made()
+            if not entry:
+                return False
+            self.open_link(gamelist.propose_link(entry))
+            finished()
+            self.toast("已在 GitHub 打开填好的条目 在那里提交即可发起 pull request", "good")
+
+        def save():
+            entry = made()
+            if not entry:
+                return False
             file, _ = QFileDialog.getSaveFileName(self, "保存游戏列表条目",
-                                                  str(documents() / f"{package}.json"), LAYOUT_FILTER)
+                                                  self.folder_for("game_list", f"{package}.json"), LAYOUT_FILTER)
             if not file:
-                return
+                return False
+            self.remember_folder("game_list", file)
             Path(file).write_text(json.dumps(entry, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+            finished()
             done = Modal(self.dialog_parent(), "已保存",
                          f"{Path(file).name} 已准备好 通过 Pull Request 把它加到 GitHub 上的 games 文件夹 或者用 Add file 上传到那里 合并后所有人都能看到")
             done.cancel("关闭")
             done.action("打开 games 文件夹", lambda: self.open_link(gamelist.CONTRIBUTE))
             done.open()
 
-        modal.action("保存…", save)
+        modal.action("保存文件…", save, kind="secondary")
+        modal.action("在 GitHub 上提交", send)
         modal.open()
 
     def set_game_fps(self, controller, package, fps):
@@ -1667,8 +2024,9 @@ class MainWindow(QMainWindow, ScreenActions):
         self.run(lambda: controller.emulator.force_stop(package), finished)
 
     def pick_apps(self, controller):
-        files, _ = QFileDialog.getOpenFileNames(self, "安装应用", str(documents()),
+        files, _ = QFileDialog.getOpenFileNames(self, "安装应用", self.folder_for("apps"),
                                                 "Android 应用 (*.apk *.apkm *.xapk *.apks);;所有文件 (*)")
+        self.remember_folder("apps", files)
         if files:
             controller.open_files(files)
 
@@ -1736,6 +2094,12 @@ class MainWindow(QMainWindow, ScreenActions):
             for each in list(self.controllers.values()):
                 each.start() if request.get("start_all") else each.stop()
             return
+        if request.get("group"):
+            self.stop_group(request["group"]) if request.get("stop") else self.start_group(request["group"])
+            return
+        if isinstance(request.get("create"), dict):
+            self.create_from_request(request["create"])
+            return
         if not quiet:
             self.bring_back()
         controller = self.find_instance(request.get("instance")) or (self.active() if request.get("launch") else None)
@@ -1754,6 +2118,18 @@ class MainWindow(QMainWindow, ScreenActions):
             if request.get("fullscreen") and not self.isFullScreen():
                 self.toggle_fullscreen()
 
+    def create_from_request(self, wanted):
+        # From `androidbox create` while the window is open: the window owns the instance list, so it makes it
+        try:
+            settings = instances.creation_settings(wanted)
+        except (TypeError, ValueError) as error:
+            self.toast(f"无法创建实例 {error}", "bad")
+            return
+        group = settings.pop("group", "")
+        instance = self.create_instance(settings.pop("name"), select=False, **settings)
+        if instance and group:
+            self.set_group(self.controllers[instance.id], group)
+
     def setup_tray(self):
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
@@ -1767,12 +2143,25 @@ class MainWindow(QMainWindow, ScreenActions):
                                     and self.bring_back())
         self.update_tray()
 
+    def show_android_notification(self, controller, found):
+        """An Android notification as a desktop one. Without a tray to show it from, it's a message in the window"""
+        where = f" ({controller.instance.name})" if len(self.controllers) > 1 else ""
+        title = found["app"] + where
+        text = "\n".join(part for part in (found["title"], found["text"]) if part)
+        if not self.tray:
+            self.toast(f"{title}: {text}")
+            return
+        self.update_tray()
+        self.tray.showMessage(title, text, QSystemTrayIcon.MessageIcon.NoIcon, 8000)
+
     def tray_active(self):
         return bool(self.tray and self.tray.isVisible())
 
     def update_tray(self):
         if self.tray:
-            self.tray.setVisible(self.prefs["close_to_tray"] or self.background)
+            # The tray icon is also what shows desktop notifications, so it's there while any instance sends them
+            notifying = any(c.instance.helper_notifications for c in self.controllers.values())
+            self.tray.setVisible(self.prefs["close_to_tray"] or self.background or notifying)
 
     def fill_tray_menu(self):
         menu = self.tray_menu
@@ -1813,7 +2202,28 @@ class MainWindow(QMainWindow, ScreenActions):
         if self.pending_update:
             QTimer.singleShot(600, self.offer_update)
 
+    def remember_geometry(self):
+        # Full screen is left with F11 and never comes back on its own at the next start
+        if self.isVisible() and not self.isFullScreen() and not self.isMinimized():
+            self.set_pref("window_geometry", self.saveGeometry().toBase64().data().decode())
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() != QEvent.Type.WindowStateChange or not self.isVisible():
+            return
+        # Minimised is like the tray: nobody is looking, unless a game is still up in its own window
+        if self.isMinimized():
+            if not any(popout.isVisible() and not popout.isMinimized() for popout in self.popouts.values()):
+                self.set_relaxed(True)
+        elif Controller.relaxed:
+            self.set_relaxed(False)
+            self.update_live()
+
+    def unseen(self):
+        return not self.isVisible() or self.isMinimized()
+
     def hide_to_tray(self):
+        self.remember_geometry()
         self.hidden_popouts = [popout for popout in self.popouts.values() if popout.isVisible()]
         for popout in self.hidden_popouts:
             popout.hide()
@@ -1821,23 +2231,41 @@ class MainWindow(QMainWindow, ScreenActions):
         self.set_relaxed(True)
 
     def update_hotkeys(self, announce=False):
-        wanted = {}
+        wanted, labels = {}, {}
         if self.prefs["boss_key"]:
             wanted[self.prefs["boss_key"]] = self.boss
+            labels[self.prefs["boss_key"]] = "Androidbox 隐藏所有窗口(老板键)"
         for macro in macros.load():
-            if macro.get("global") and macro.get("hotkey"):
-                wanted.setdefault(macro["hotkey"], lambda text=macro["hotkey"]: self.global_macro(text))
-        refused = self.hotkeys.set(wanted)
-        if refused and announce and not self.hotkeys.supported:
-            self.toast("Linux 上无法使用在其他程序处于前台时也生效的快捷键 因为桌面环境不允许程序监听它们", "bad")
-        elif refused and announce:
-            self.toast(f"Windows 不允许 Androidbox 使用 {' '.join(refused)} 请用 Ctrl Alt Shift 或 Win 加一个键 并且没有被其他程序占用", "bad")
+            if macro.get("global") and macro.get("hotkey") and macro["hotkey"] not in wanted:
+                wanted[macro["hotkey"]] = lambda text=macro["hotkey"]: self.global_macro(text)
+                labels[macro["hotkey"]] = f"Androidbox 宏 {macro.get('name') or macro['hotkey']}"
+        # The answer can take a while on Linux, where the desktop may ask the user first
+        self.announce_hotkeys = self.announce_hotkeys or announce
+        self.hotkeys.set(wanted, labels)
+
+    def hotkeys_answered(self, refused, why):
+        announce, self.announce_hotkeys = self.announce_hotkeys, False
+        if not refused or not announce:
+            return
+        keys = ", ".join(refused)
+        if why == UNSUPPORTED:
+            self.toast("这个桌面不允许程序在别的程序在前台时监听快捷键 把你自己加入 input 组就可以 sudo usermod -aG input $USER 然后重新登录", "bad")
+        elif why == DECLINED:
+            self.toast(f"桌面没有把 {keys} 给 Androidbox 你可以在桌面的快捷键设置里允许", "bad")
+        elif native.WINDOWS:
+            self.toast(f"Windows 不让 Androidbox 使用 {keys} 请用 Ctrl Alt Shift 或 Win 加一个键 并且没被别的程序占用", "bad")
+        else:
+            self.toast(f"Androidbox 无法使用 {keys} 请用 Ctrl Alt Shift 或 Super 加一个键 并且没被别的程序占用", "bad")
 
     def set_boss_key(self, text):
         self.set_pref("boss_key", text)
         self.update_hotkeys(announce=True)
 
     def global_macro(self, text):
+        focused = QApplication.focusWidget()
+        if self.hotkeys.passive and isinstance(focused, PhoneView) and focused.bridge:
+            # The key reached the phone in front too, which runs the macro itself
+            return
         live = [self.active(), *self.controllers.values()]
         target = next((controller for controller in live if controller and controller.bridge), None)
         if target:
@@ -1937,11 +2365,13 @@ class MainWindow(QMainWindow, ScreenActions):
         if self.closing:
             return
         self.closing = True
+        self.remember_geometry()
         # A watchdog thread, not a Qt timer: it still fires if the UI thread or the event loop is stuck
         watchdog = threading.Timer(patience + 5, os._exit, (0,))
         watchdog.daemon = True
         watchdog.start()
         self.hotkeys.set({})
+        self.remote.stop()
         if self.tray:
             self.tray.hide()
         for popout in list(self.popouts.values()):

@@ -11,12 +11,13 @@ import zipfile
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
-from . import installer, native, paths
+from . import camfeed, installer, native, paths, system
 
 CONSOLE_PORTS = [5580, 5582, 5584, 5578, 5576, 5574, 5572, 5570, 5568, 5566, 5564, 5562, 5560, 5558, 5556, 5554]
 GRPC_BASE = 8554
 FRAME_RATES = (60, 90, 120, 144, 240)
 DISK_SIZES = (16, 32, 64, 128)
+CPU_LIMITS = (10, 25, 40, 50, 60, 75, 90)
 # What the emulator's -gpu option takes. Hardware is the fast one, the others are there for GPUs that crash it
 GPU_MODES = {"host": "显卡", "auto": "自动", "swangle": "软件(慢)"}
 DEFAULT_GPU = "host"
@@ -47,22 +48,45 @@ RESOLUTIONS = {
 }
 # What to emulate: the label, then the emulator's -netspeed and -netdelay names
 
-_webcams = []
+def webcams():
+    """The PC's cameras as the emulator lists them: (port, name), such as ("webcam0", "OBS Virtual Camera"). Asked
+    every time, because cameras come and go: OBS's only exists while its virtual camera is started"""
+    try:
+        result = subprocess.run([str(paths.EMULATOR), "-webcam-list"], capture_output=True, text=True,
+                                timeout=20, encoding="utf-8", errors="replace", **native.quiet_options())
+    except (OSError, subprocess.SubprocessError):
+        return []
+    found, seen = [], {}
+    output = result.stdout + result.stderr
+    listed = [(port, name) for name, port in re.findall(r"Camera '(.*)' .*?'(webcam\d+)'", output)]
+    if native.WINDOWS:
+        listed = camfeed.named(listed, output, camfeed.directshow())
+    for port, name in listed:
+        seen[name] = seen.get(name, 0) + 1
+        found.append((port, name if seen[name] == 1 else f"{name} ({seen[name]})"))
+    return found
 
 
-def webcam_count():
-    # The emulator names the PC's cameras webcam0, webcam1 and so on. A tablet with a front and a rear camera
-    # shows up as two, and the back camera should be the second one rather than the first again
-    if not _webcams:
-        count = 1
-        try:
-            result = subprocess.run([str(paths.EMULATOR), "-webcam-list"], capture_output=True, text=True,
-                                    timeout=20, encoding="utf-8", errors="replace", **native.quiet_options())
-            count = max(1, len(set(re.findall(r"'webcam(\d+)'", result.stdout + result.stderr))))
-        except (OSError, subprocess.SubprocessError):
-            pass
-        _webcams.append(count)
-    return _webcams[0]
+def camera_names():
+    """What the camera lists in Settings offer: the emulator's webcams, and those Androidbox feeds it itself"""
+    found = webcams()
+    return [name for _, name in found] + camfeed.fed(found)
+
+
+def camera_hardware(instance, cameras):
+    """What Android's front and back cameras are, as hw.camera.front and hw.camera.back take it. A camera chosen by
+    name that isn't there becomes the emulator's drawn one, never another of the PC's cameras: someone who chose OBS
+    must not find their real webcam live because OBS wasn't started"""
+    if not instance.camera:
+        return "none", "none"
+    ports = {name: port for port, name in cameras}
+    every = [port for port, _ in cameras] or ["webcam0"]
+    front = ports.get(instance.front_camera, "emulated") if instance.front_camera else None
+    back = ports.get(instance.back_camera, "emulated") if instance.back_camera else None
+    # Automatic takes a camera the other side didn't ask for, when there is one
+    front = front or next((port for port in every if port != back), every[0])
+    back = back or next((port for port in every if port != front), every[0])
+    return front, back
 
 
 def parse_proxy(text):
@@ -107,6 +131,89 @@ def proxy_argument(text):
         return ""
     _, host, port, user, password = proxy
     return f"http://{user}:{password}@{host}:{port}" if user else f"http://{host}:{port}"
+
+
+def phone_argument(text):
+    """What the emulator's -phone-number wants: the digits of a number typed with or without a +, spaces, dashes
+    or brackets. Empty when it isn't a plausible number (E.164 allows 15 digits at most)"""
+    text = str(text or "").strip()
+    digits = "".join(character for character in text if character.isdigit())
+    if not 5 <= len(digits) <= 15 or any(not (character.isdigit() or character in "+ -().") for character in text):
+        return ""
+    return digits
+
+
+# The SIM the emulated modem reads on Android 12 and newer images, which ignores -phone-number
+SIM_PROFILE = Path("data", "misc", "modem_simulator", "iccprofile_for_sim0.xml")
+# A well-known carrier's (MCC, MNC) for each country calling code, so a SIM with a number from that country reports
+# that country and carrier. +1 isn't here: it is the US and Canada at once, and the image's own SIM is American
+COUNTRY_SIMS = {
+    "7": ("250", "01"), "20": ("602", "01"), "27": ("655", "01"), "30": ("202", "01"), "31": ("204", "08"),
+    "32": ("206", "01"), "33": ("208", "01"), "34": ("214", "07"), "36": ("216", "01"), "39": ("222", "01"),
+    "40": ("226", "01"), "41": ("228", "01"), "43": ("232", "01"), "44": ("234", "10"), "45": ("238", "01"),
+    "46": ("240", "01"), "47": ("242", "01"), "48": ("260", "02"), "49": ("262", "01"), "51": ("716", "10"),
+    "52": ("334", "020"), "54": ("722", "310"), "55": ("724", "05"), "56": ("730", "01"), "57": ("732", "101"),
+    "58": ("734", "04"), "60": ("502", "12"), "61": ("505", "01"), "62": ("510", "10"), "63": ("515", "02"),
+    "64": ("530", "01"), "65": ("525", "01"), "66": ("520", "01"), "81": ("440", "10"), "82": ("450", "05"),
+    "84": ("452", "04"), "86": ("460", "00"), "90": ("286", "01"), "91": ("404", "10"), "92": ("410", "01"),
+    "212": ("604", "00"), "234": ("621", "30"), "254": ("639", "02"), "351": ("268", "06"), "353": ("272", "01"),
+    "358": ("244", "05"), "380": ("255", "01"), "420": ("230", "01"), "852": ("454", "00"), "880": ("470", "01"),
+    "886": ("466", "92"), "966": ("420", "01"), "971": ("424", "02"), "972": ("425", "01"),
+}
+
+
+def country_sim(digits):
+    """(calling code, MCC, MNC) of the carrier for the country a number starts with, or None"""
+    for length in (3, 2, 1):
+        if digits[:length] in COUNTRY_SIMS:
+            return (digits[:length], *COUNTRY_SIMS[digits[:length]])
+    return None
+
+
+def swap_nibbles(digits):
+    padded = digits + "F" * (len(digits) % 2)
+    return "".join(padded[i + 1] + padded[i] for i in range(0, len(padded), 2))
+
+
+def sim_profile_with_country(profile, digits):
+    """The profile's SIM identity (IMSI, ICCID and the length of the network code) moved to the carrier of the
+    country the number is from. Unchanged for a country that isn't known, or a profile that lacks one of the parts"""
+    sim = country_sim(digits)
+    iccid = re.search(r'(<EF name="EF_ICCID".*?<SIMIO cmd="B0" [^>]*>144,0,)([0-9A-Fa-f]{20})(</SIMIO>)', profile, re.S)
+    length = re.search(r'(<EF name="EF_AD".*?<SIMIO cmd="B0" [^>]*>144,0,[0-9A-Fa-f]{6})([0-9A-Fa-f]{2})(</SIMIO>)',
+                       profile, re.S)
+    if not (sim and iccid and length and "<CIMI>" in profile and "<CCID>" in profile):
+        return profile
+    code, mcc, mnc = sim
+    new_iccid = ("89" + code + "6000000000133897")[:20]
+    profile = re.sub(r"<CIMI>\d+</CIMI>", f"<CIMI>{(mcc + mnc).ljust(15, '0')}</CIMI>", profile)
+    profile = re.sub(r"<CCID>\d+</CCID>", f"<CCID>{new_iccid}</CCID>", profile)
+    profile = profile[:iccid.start(2)] + swap_nibbles(new_iccid) + profile[iccid.end(2):]
+    length = re.search(r'(<EF name="EF_AD".*?<SIMIO cmd="B0" [^>]*>144,0,[0-9A-Fa-f]{6})([0-9A-Fa-f]{2})(</SIMIO>)',
+                       profile, re.S)
+    return profile[:length.start(2)] + f"{len(mnc):02X}" + profile[length.end(2):]
+
+
+MSISDN_RECORD = re.compile(r'(<EF name="EF_MSISDN".*?<SIMIO cmd="B2" p1="1" p2="4" p3=")([0-9A-Fa-f]+)'
+                           r'(" data="">144,0,)([0-9A-Fa-f]+)(</SIMIO>)', re.S)
+
+
+def sim_profile_with_number(profile, number):
+    """The SIM profile with its phone number (EF_MSISDN) replaced, or None when the profile has no such record.
+    The record is a name field, then the number as BCD digits (nibbles swapped, F-padded) behind a length byte and
+    0x91 for an international number"""
+    digits = phone_argument(number)
+    found = MSISDN_RECORD.search(profile)
+    if not digits or not found:
+        return None
+    size = int(found.group(2), 16)
+    name = found.group(4)[:max(size - 14, 0) * 2]
+    bcd = swap_nibbles(digits)
+    record = name + f"{1 + len(bcd) // 2:02X}91" + bcd.ljust(20, "F") + "FFFF"
+    if len(record) != size * 2:
+        return None
+    profile = profile[:found.start(4)] + record + profile[found.end(4):]
+    return sim_profile_with_country(profile, digits)
 
 
 def effective_proxy(text):
@@ -193,12 +300,20 @@ class Instance:
     fps: int = 60
     api: str = installer.DEFAULT_API
     camera: bool = False
+    # The PC camera each of Android's two uses, by the name the emulator lists. Empty means automatic
+    front_camera: str = ""
+    back_camera: str = ""
     block_ads: bool = True
     eco: bool = False
     disk: int = 16
     gpu: str = DEFAULT_GPU
     muted: bool = False
+    # The volume of the phone's sound on this PC, 0 to 15, for a real phone whose sound plays here
+    pc_volume: int = 15
     autostart: bool = False
+    # Saves Android's state when it stops and resumes from it on the next start. Off means every start is a full
+    # boot and nothing is saved on the way out
+    quick_boot: bool = True
     # A change to storage only takes effect on a fresh data partition, so the next start erases the old one
     wipe_next: bool = False
     # Where this instance's files live. Empty means the default folder, inside Androidbox's own data
@@ -206,6 +321,8 @@ class Instance:
     # A proxy for all of this instance's network traffic: HTTP (host:port, http://user:pass@host:port) or SOCKS5
     # (socks5://user:pass@host:port)
     proxy: str = ""
+    # The number the emulated SIM reports, as the emulator's -phone-number takes it. Empty means the emulator's own
+    phone_number: str = ""
     # The network quality to emulate, a key of NETWORK_PROFILES. Empty means the PC's own connection
     network: str = ""
     # A game, by package name, that Androidbox opens again whenever it stops running
@@ -213,9 +330,29 @@ class Instance:
     # Times of day, as HH:MM, when Androidbox starts and stops this instance by itself
     start_at: str = ""
     stop_at: str = ""
+    # A real phone's adb serial (a USB serial number, or host:port over Wi-Fi). Set means this instance is that
+    # phone, mirrored, rather than an emulator
+    device: str = ""
+    # A real phone over Wi-Fi: its own serial number, which finds it again when its address and port change
+    phone_serial: str = ""
+    # A real phone only: its game runs on a separate virtual screen that Androidbox shows, so the phone's own screen
+    # stays free to use
+    separate_screen: bool = False
+    # A label shared by instances that are started and stopped together, from the window or the command line
+    group: str = ""
+    # The most of the whole PC's processor this instance may use, as a percentage. 0 means no limit
+    cpu_limit: int = 0
+    # Android's notifications shown as desktop notifications on this PC. Needs the Androidbox helper installed
+    helper_notifications: bool = False
+
+    @property
+    def real(self):
+        return bool(self.device)
 
     @property
     def android(self):
+        if self.real:
+            return "你的手机"
         return installer.ANDROID_VERSIONS.get(self.api, f"Android API {self.api}")
 
     @property
@@ -228,7 +365,7 @@ class Instance:
 
     @property
     def serial(self):
-        return f"emulator-{self.console_port}"
+        return self.device or f"emulator-{self.console_port}"
 
     @property
     def folder(self):
@@ -268,7 +405,8 @@ def from_dict(values, **overrides):
     return Instance(**{**{k: v for k, v in values.items() if k in known}, **overrides})
 
 
-def load():
+def load(repair=True):
+    """The saved instances. repair also adds any found on disk but missing from the list, and saves it"""
     try:
         entries = json.loads(paths.INSTANCES.read_text())
     except (OSError, ValueError):
@@ -282,7 +420,7 @@ def load():
             continue
         if isinstance(instance.slot, int) and 0 <= instance.slot < len(CONSOLE_PORTS):
             instances.append(instance)
-    if recover(instances):
+    if repair and recover(instances):
         save(instances)
     return instances
 
@@ -295,7 +433,7 @@ def number(values, key, default):
 def marker_folder(marker):
     # The marker's own "path=" line is the source of truth: a custom-storage instance's data
     # doesn't sit next to its marker, the way the default folder always does
-    for line in marker.read_text().splitlines():
+    for line in marker.read_text(encoding="utf-8", errors="replace").splitlines():
         key, _, value = line.partition("=")
         if key.strip() == "path" and value.strip():
             return Path(value.strip())
@@ -312,7 +450,8 @@ def recover(instances):
         config = folder / "config.ini"
         if not config.exists():
             continue
-        values = dict(line.split("=", 1) for line in config.read_text().splitlines() if "=" in line)
+        values = dict(line.split("=", 1) for line in config.read_text(encoding="utf-8", errors="replace").splitlines()
+                      if "=" in line)
         name = values.get("avd.ini.displayname", "Android").strip() or "Android"
         if any(instance.name == name for instance in instances):
             name = f"{name}(已找回)"
@@ -326,7 +465,7 @@ def recover(instances):
             disk=number({"size": values.get("disk.dataPartition.size", "").rstrip("Gg")}, "size", 16),
             gpu=values.get("hw.gpu.mode", DEFAULT_GPU),
             api=api if api in installer.ANDROID_VERSIONS else installer.DEFAULT_API,
-            camera=values.get("hw.camera.front") == "webcam0"))
+            camera=any(values.get(f"hw.camera.{side}", "").startswith("webcam") for side in ("front", "back"))))
         known.add(marker.stem)
         found = True
     return found
@@ -349,10 +488,62 @@ def new_id():
 
 
 def adopt(instances, instance):
-    write_avd(instance)
+    if not instance.real:
+        write_avd(instance)
     instances.append(instance)
     save(instances)
     return instance
+
+
+def new_hardware(display="Phone", api=installer.DEFAULT_API, disk=DISK_SIZES[0], **chosen):
+    """What a new instance gets: the display's size, and a share of this PC unless cores or memory are chosen"""
+    width, height, density = RESOLUTIONS[display]
+    cores, ram = system.suggested_hardware()
+    hardware = {"width": width, "height": height, "density": density, "api": api, "disk": disk, "cores": cores,
+                "ram": ram}
+    hardware.update({key: value for key, value in chosen.items() if value not in (None, "")})
+    return hardware
+
+
+# The Android versions a new instance can have, by the number people know them by
+NEW_VERSIONS = {"16": "36", "11": "30", "4.1": installer.LEGACY_API}
+NAME_LIMIT = 32
+
+
+def creation_settings(wanted):
+    """Checks what `androidbox create` asked for, and turns it into create_instance's settings.
+    Raises ValueError with a line worth showing when something is off"""
+    name = " ".join(str(wanted.get("name", "")).split())
+    if not name or len(name) > NAME_LIMIT:
+        raise ValueError(f"请给实例起一个 1 到 {NAME_LIMIT} 个字符的名字")
+    display = next((key for key in RESOLUTIONS if key.lower() == str(wanted.get("display") or "Phone").lower()), None)
+    if not display:
+        raise ValueError(f"显示尺寸只能是 {', '.join(RESOLUTIONS)} 之一")
+    android = str(wanted.get("android") or "16")
+    if android not in NEW_VERSIONS:
+        raise ValueError(f"Android 版本只能是 {', '.join(NEW_VERSIONS)} 之一")
+    settings = {"name": name, "display": display, "api": NEW_VERSIONS[android]}
+    disk = wanted.get("disk")
+    if disk is not None:
+        if int(disk) not in DISK_SIZES:
+            raise ValueError(f"存储大小只能是 {', '.join(map(str, DISK_SIZES))} 之一(GB)")
+        settings["disk"] = int(disk)
+    if wanted.get("cores") is not None:
+        if not 1 <= int(wanted["cores"]) <= 64:
+            raise ValueError("核心数请填 1 到 64")
+        settings["cores"] = int(wanted["cores"])
+    if wanted.get("ram") is not None:
+        if not 1024 <= int(wanted["ram"]) <= 65536:
+            raise ValueError("内存请填 1024 到 65536 MB")
+        settings["ram"] = int(wanted["ram"])
+    if wanted.get("gpu") is not None:
+        if wanted["gpu"] not in GPU_MODES:
+            raise ValueError(f"图形模式只能是 {', '.join(GPU_MODES)} 之一")
+        settings["gpu"] = wanted["gpu"]
+    group = " ".join(str(wanted.get("group") or "").split())
+    if group:
+        settings["group"] = group
+    return settings
 
 
 def create(instances, name, **hardware):
@@ -361,7 +552,12 @@ def create(instances, name, **hardware):
 
 def clone(source, slot):
     copy = from_dict(asdict(source), id=new_id(), name=f"{source.name} 副本", slot=slot)
-    shutil.copytree(source.folder, copy.folder, ignore=shutil.ignore_patterns(*BACKUP_SKIPS))
+    try:
+        shutil.copytree(source.folder, copy.folder, ignore=shutil.ignore_patterns(*BACKUP_SKIPS))
+    except BaseException:
+        # A full disk halfway through would otherwise leave a nameless folder nobody can see or delete
+        shutil.rmtree(copy.folder, ignore_errors=True)
+        raise
     return copy
 
 
@@ -381,7 +577,7 @@ def writable_then_retry(remove, path, error):
 
 
 def erase(instance):
-    for _ in range(20):
+    for _ in range(20 if not instance.real else 0):
         with contextlib.suppress(OSError):
             shutil.rmtree(instance.folder, onexc=writable_then_retry)
         if not instance.folder.exists():
@@ -447,12 +643,12 @@ def write_avd(instance):
         "avd.ini.encoding=UTF-8\n"
         f"path={instance.folder}\n"
         f"path.rel=avd{SEP}{instance.id}.avd\n"
-        f"target=android-{instance.api}\n"
-    )
+        f"target=android-{instance.api}\n",
+        encoding="utf-8")
     config_path = instance.folder / "config.ini"
     config = {}
     if config_path.exists():
-        for line in config_path.read_text().splitlines():
+        for line in config_path.read_text(encoding="utf-8", errors="replace").splitlines():
             key, _, value = line.partition("=")
             if key:
                 config[key.strip()] = value.strip()
@@ -464,6 +660,7 @@ def write_avd(instance):
         # Android 4.1 keeps every app's saves, downloads and expansion files on the SD card. Without one /sdcard
         # is a locked folder, and games and the OUYA launcher fail the moment they try to write to it
         config["hw.sdCard"] = "yes"
+    front, back = camera_hardware(instance, webcams() if instance.camera else [])
     config.update({
         "AvdId": instance.id,
         "avd.ini.displayname": instance.name,
@@ -473,8 +670,8 @@ def write_avd(instance):
         "abi.type": abi,
         "hw.cpu.arch": installer.ARCH_FAMILY[abi],
         "PlayStore.enabled": "true" if installer.has_playstore(instance.api) else "false",
-        "hw.camera.front": "webcam0" if instance.camera else "none",
-        "hw.camera.back": ("webcam1" if webcam_count() > 1 else "webcam0") if instance.camera else "none",
+        "hw.camera.front": front,
+        "hw.camera.back": back,
         "disk.dataPartition.size": f"{instance.disk}G",
         "hw.gpu.mode": instance.gpu_mode,
         "hw.cpu.ncore": str(instance.cores),
@@ -486,5 +683,5 @@ def write_avd(instance):
         "hw.initialOrientation": "portrait" if instance.height >= instance.width else "landscape",
         "skin.name": f"{instance.width}x{instance.height}",
     })
-    config_path.write_text("".join(f"{key}={value}\n" for key, value in config.items()))
+    config_path.write_text("".join(f"{key}={value}\n" for key, value in config.items()), encoding="utf-8")
     return before != {key: value for key, value in config.items() if key != "avd.ini.displayname"}

@@ -1,0 +1,44 @@
+{
+ "package": "dev.wolklaw.slipway",
+ "name": "Slipway",
+ "works": "yes",
+ "notes": "Use these controls for a keyboard: without them, letter keys can't be held. A and D steer, J slides, K turns boost on and off, L fires, S brakes. Keep Button size on Medium in the game's settings.",
+ "controls": [
+  {
+   "kind": "joystick",
+   "x": 0.14,
+   "y": 0.7,
+   "keys": [
+    "",
+    "A",
+    "",
+    "D"
+   ],
+   "size": 0.16
+  },
+  {
+   "kind": "tap",
+   "x": 0.905,
+   "y": 0.8,
+   "key": "J"
+  },
+  {
+   "kind": "tap",
+   "x": 0.905,
+   "y": 0.49,
+   "key": "K"
+  },
+  {
+   "kind": "tap",
+   "x": 0.755,
+   "y": 0.575,
+   "key": "L"
+  },
+  {
+   "kind": "tap",
+   "x": 0.745,
+   "y": 0.86,
+   "key": "S"
+  }
+ ]
+}

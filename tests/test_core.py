@@ -36,9 +36,9 @@ class Updates(unittest.TestCase):
         self.assertEqual(updates.parse("1.2"), (1, 2))
 
     def test_only_our_installer_name_is_accepted(self):
-        self.assertTrue(updates.INSTALLER.match("Androidbox-Setup-1.9.6.exe"))
-        self.assertFalse(updates.INSTALLER.match("DroidCore-Setup-1.9.6.exe"))
-        self.assertFalse(updates.INSTALLER.match("Androidbox-Setup-1.9.6.exe.zip"))
+        self.assertTrue(updates.WINDOWS_INSTALLER.match("Androidbox-Setup-1.9.6.exe"))
+        self.assertFalse(updates.WINDOWS_INSTALLER.match("DroidCore-Setup-1.9.6.exe"))
+        self.assertFalse(updates.WINDOWS_INSTALLER.match("Androidbox-Setup-1.9.6.exe.zip"))
 
     def test_release_without_checksum_is_not_installable(self):
         self.assertFalse(updates.Release("2.0", "page", url="u", size=1).installable)
@@ -100,6 +100,84 @@ class Helper(unittest.TestCase):
         shell = subprocess.run(["sh", "-c", "printf %s " + quoted], capture_output=True, text=True)
         if shell.returncode == 0:
             self.assertEqual(shell.stdout, text)
+
+    def test_clipboard_messages_match_the_real_protobuf(self):
+        text = "Hello سلام 🎮 " + "x" * 300
+        self.assertEqual(self.helper["proto_text"](text), pb.ClipData(text=text).SerializeToString())
+        self.assertEqual(self.helper["proto_text_field"](pb.ClipData(text=text).SerializeToString()), text)
+        self.assertEqual(self.helper["proto_text_field"](b""), "")
+
+    def test_hpack_numbers_follow_the_spec(self):
+        # RFC 7541 C.1: 10 and 1337 with a 5-bit prefix
+        self.assertEqual(self.helper["hpack_number"](10, 5), bytes([10]))
+        self.assertEqual(self.helper["hpack_number"](1337, 5), bytes([31, 154, 10]))
+
+    def fake_controller(self, reply_message):
+        """An HTTP/2 server that answers one call. Returns its port and the request bytes it got"""
+        import socket
+        import struct
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        got = []
+
+        def serve():
+            conn, _ = server.accept()
+            with conn:
+                data = b""
+                conn.settimeout(5)
+                while True:
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        break
+                    data += chunk
+                    # The request's last DATA frame carries END_STREAM on stream 1
+                    if b"\x00\x01\x00\x00\x00\x01" in data[-200:]:
+                        break
+                got.append(data)
+                frame = self.helper["h2_frame"]
+                out = frame(4, 0, 0) + frame(1, 4, 1, b"\x88")
+                if reply_message is not None:
+                    out += frame(0, 0, 1, b"\x00" + struct.pack(">I", len(reply_message)) + reply_message)
+                conn.sendall(out + frame(1, 5, 1, b"\x00\x0bgrpc-status\x010"))
+                # Read what the client still sends (its acknowledgements) so closing doesn't reset it
+                conn.shutdown(socket.SHUT_WR)
+                try:
+                    while conn.recv(65536):
+                        pass
+                except OSError:
+                    pass
+            server.close()
+
+        threading.Thread(target=serve, daemon=True).start()
+        return server.getsockname()[1], got
+
+    def test_clipboard_round_trip_over_http2(self):
+        port, got = self.fake_controller(pb.ClipData(text="copied").SerializeToString())
+        self.helper["resolve"] = lambda name: "emulator-5554"
+        self.helper["control_port"] = lambda serial: (port, "secret")
+        result = self.helper["tool_get_clipboard"]({})
+        self.assertEqual(result[0]["text"], "copied")
+        request = got[0]
+        self.assertTrue(request.startswith(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"))
+        self.assertIn(b"/android.emulation.control.EmulatorController/getClipboard", request)
+        self.assertIn(b"Bearer secret", request)
+
+    def test_a_refused_call_is_a_problem_not_an_empty_clipboard(self):
+        port, _ = self.fake_controller(None)
+        self.helper["resolve"] = lambda name: "emulator-5554"
+        self.helper["control_port"] = lambda serial: (port, "wrong")
+        with self.assertRaises(self.helper["Problem"]):
+            self.helper["tool_get_clipboard"]({})
+
+    def test_clipboard_is_refused_on_phones_and_for_huge_text(self):
+        self.helper["resolve"] = lambda name: "R58M12345"
+        with self.assertRaises(self.helper["Problem"]):
+            self.helper["tool_get_clipboard"]({})
+        self.helper["resolve"] = lambda name: "emulator-5554"
+        self.helper["control_port"] = lambda serial: self.fail("shouldn't connect")
+        with self.assertRaises(self.helper["Problem"]):
+            self.helper["tool_set_clipboard"]({"text": "x" * 70000})
 
     def test_non_ascii_typing_is_refused_clearly(self):
         self.helper["resolve"] = lambda name: "emulator-5554"
@@ -743,6 +821,169 @@ class Regressions(unittest.TestCase):
             shutil.rmtree(instance.folder, ignore_errors=True)
 
 
+class CameraTests(unittest.TestCase):
+    OBS, C920 = ("webcam0", "OBS Virtual Camera"), ("webcam1", "HD Pro Webcam C920")
+
+    def chosen(self, cameras, **settings):
+        instance = instances.Instance(id="cam", name="Cam", slot=0, camera=True, **settings)
+        return instances.camera_hardware(instance, cameras)
+
+    def test_automatic_uses_the_first_camera_in_front_and_the_next_behind(self):
+        self.assertEqual(self.chosen([self.OBS, self.C920]), ("webcam0", "webcam1"))
+        self.assertEqual(self.chosen([self.OBS]), ("webcam0", "webcam0"))
+
+    def test_a_chosen_camera_is_found_by_name_wherever_it_is_listed(self):
+        self.assertEqual(self.chosen([self.OBS, self.C920], back_camera="OBS Virtual Camera"), ("webcam1", "webcam0"))
+        self.assertEqual(self.chosen([self.OBS, self.C920], front_camera="HD Pro Webcam C920",
+                                     back_camera="HD Pro Webcam C920"), ("webcam1", "webcam1"))
+
+    def test_a_missing_chosen_camera_is_never_swapped_for_a_real_one(self):
+        self.assertEqual(self.chosen([("webcam0", "HD Pro Webcam C920")], back_camera="OBS Virtual Camera"),
+                         ("webcam0", "emulated"))
+
+    def test_the_webcam_switch_off_means_no_camera(self):
+        instance = instances.Instance(id="cam", name="Cam", slot=0, back_camera="OBS Virtual Camera")
+        self.assertEqual(instances.camera_hardware(instance, [self.OBS]), ("none", "none"))
+
+    def test_cameras_are_read_from_the_emulator_and_twins_told_apart(self):
+        from unittest import mock
+
+        output = ("List of web cameras connected to the computer:\n"
+                  " Camera 'USB Camera' can be specified by label as 'webcam0' or by id as 'a'\n"
+                  " Camera 'USB Camera' can be specified by label as 'webcam1' or by id as 'b'\n")
+        with mock.patch.object(instances.subprocess, "run", return_value=mock.Mock(stdout=output, stderr="")):
+            self.assertEqual(instances.webcams(), [("webcam0", "USB Camera"), ("webcam1", "USB Camera (2)")])
+
+
+class CameraFeedTests(unittest.TestCase):
+    def test_obs_memory_is_read_from_its_newest_slot(self):
+        from androidbox import camfeed
+
+        header = camfeed.HEADER.pack(9, 4, 2, 96, 1000, 2000, 0, 1280, 720).ljust(camfeed.MAPPING_SIZE, b"\0")
+        self.assertEqual(camfeed.layout(header), (1280, 720, 1000 + 32))
+        stopping = camfeed.HEADER.pack(9, 4, 3, 96, 1000, 2000, 0, 1280, 720).ljust(camfeed.MAPPING_SIZE, b"\0")
+        self.assertIsNone(camfeed.layout(stopping))
+
+    def test_directshow_cameras_are_read_from_ffmpegs_listing(self):
+        from androidbox import camfeed
+
+        lines = ['"HD Pro Webcam C920"', ' (video', ')', '\n',
+                 '  Alternative name "@device_pnp_\\\\?\\usb#vid_046d&pid_082d#6&1&0&0000#{65e8773d}\\global"\n',
+                 '"Microphone" (audio)\n', '  Alternative name "@device_cm_{33D9}\\wave"\n',
+                 '"Snap Camera" (none)\n', '  Alternative name "@device_sw_{860BB310}\\{1234}"\n']
+        found = camfeed.parse_directshow(lines)
+        self.assertEqual([name for name, _ in found], ["HD Pro Webcam C920", "Snap Camera"])
+        # The emulator prints the device path Media Foundation uses, and Settings must show the camera's name
+        output = ("Camera '\\\\?\\usb#vid_046d&pid_082d#6&1&0&0000#{e5323777}\\global' can be specified by "
+                  "label as 'webcam0'\n")
+        self.assertEqual(camfeed.named([("webcam0", "a path")], output, found), [("webcam0", "HD Pro Webcam C920")])
+
+    def test_on_windows_a_camera_the_emulator_cannot_list_gets_a_pipe_of_its_own(self):
+        from unittest import mock
+
+        from androidbox import camfeed, emulator, native
+
+        box = instances.Instance(id="cam", name="Cam", slot=0, camera=True, front_camera="HD Pro Webcam C920",
+                                 back_camera=camfeed.OBS)
+        with mock.patch.object(native, "WINDOWS", True), \
+                mock.patch.object(instances, "webcams", return_value=[("webcam0", "HD Pro Webcam C920")]), \
+                mock.patch.object(camfeed, "directshow", return_value=[]), \
+                mock.patch.object(camfeed, "offered", return_value=True):
+            self.assertEqual(emulator.Emulator(box).camera_feeds(), [("back", "cam-back", camfeed.OBS)])
+            box.camera = False
+            self.assertEqual(emulator.Emulator(box).camera_feeds(), [])
+        self.assertEqual(camfeed.command("cam-back", 42, camfeed.OBS)[-4:], ["camera-feed", "cam-back", "42",
+                                                                            camfeed.OBS])
+        with mock.patch.object(sys, "frozen", True, create=True), \
+                mock.patch.object(sys, "executable", "/apps/Androidbox/androidbox-cli.exe"):
+            self.assertEqual(Path(camfeed.command("cam-back", 42, camfeed.OBS)[0]).name, "Androidbox.exe")
+
+    def test_large_canvases_are_scaled_down_and_keep_their_shape(self):
+        from androidbox import camfeed
+
+        self.assertEqual(camfeed.stream_size(3840, 2160), (1920, 1080))
+        self.assertEqual(camfeed.stream_size(1080, 1920), (1080, 1920))
+        self.assertEqual(camfeed.stream_size(640, 480), (640, 480))
+
+    def stream(self, source):
+        import io
+        import threading
+
+        from androidbox import camfeed
+        try:
+            import av
+        except ImportError:
+            self.skipTest("PyAV isn't installed")
+        closed, output, seen = threading.Event(), io.BytesIO(), []
+
+        def source_until_stopped():
+            seen.append(1)
+            if len(seen) == 4:
+                closed.set()
+            return source
+
+        camfeed.stream(camfeed.Writer(output.write), source_until_stopped, closed)
+        output.seek(0)
+        with av.open(output) as container:
+            frame = next(container.decode(video=0))
+        return frame.width, frame.height, frame
+
+    def test_obs_pictures_come_out_as_video(self):
+        width, height = 320, 180
+        white = (width, height, bytes([235]) * (width * height) + bytes([128]) * (width * height // 2))
+        _, _, frame = self.stream(white)
+        self.assertEqual((frame.width, frame.height), (width, height))
+        self.assertAlmostEqual(bytes(frame.planes[0])[0], 235, delta=3)
+
+    def test_time_moves_on_from_one_picture_to_the_next(self):
+        import io
+        import threading
+
+        from androidbox import camfeed
+        try:
+            import av
+        except ImportError:
+            self.skipTest("PyAV isn't installed")
+        closed, output, shown = threading.Event(), io.BytesIO(), []
+
+        def still():
+            shown.append(1)
+            if len(shown) == 4:
+                closed.set()
+
+        camfeed.stream(camfeed.Writer(output.write), still, closed)
+        output.seek(0)
+        with av.open(output) as container:
+            times = [float(packet.pts * packet.time_base) for packet in container.demux(video=0) if packet.size]
+        self.assertGreater(len(times), 5)
+        self.assertEqual(times, sorted(set(times)))
+        self.assertAlmostEqual(times[1] - times[0], 1 / (camfeed.RATE * camfeed.REPEATS), delta=0.002)
+
+    def test_a_still_picture_is_padded_so_the_emulator_is_not_kept_waiting(self):
+        import threading
+
+        from androidbox import camfeed
+        try:
+            import av  # noqa: F401
+        except ImportError:
+            self.skipTest("PyAV isn't installed")
+        closed, sent, shown = threading.Event(), [], []
+
+        def still():
+            shown.append(1)
+            if len(shown) == camfeed.RATE:
+                closed.set()
+
+        camfeed.stream(camfeed.Writer(lambda data: sent.append(len(data)) or len(data)), still, closed)
+        # A second of video, at least half of what the bitrate promises
+        self.assertGreater(sum(sent), camfeed.BITRATE // 16)
+
+    def test_a_stopped_obs_camera_shows_grey(self):
+        width, height, frame = self.stream(None)
+        self.assertEqual((width, height), (1280, 720))
+        self.assertAlmostEqual(bytes(frame.planes[0])[0], 64, delta=3)
+
+
 class TypedTextTests(unittest.TestCase):
     def press(self, key, text, modifiers=None):
         from PySide6.QtCore import QEvent, Qt
@@ -1097,6 +1338,7 @@ class GameList(unittest.TestCase):
         from androidbox import gamelist
         self.gamelist = gamelist
         gamelist.CACHE.unlink(missing_ok=True)
+        gamelist.PLAYED.unlink(missing_ok=True)
         gamelist.cache.clear()
 
     def entry(self, **changes):
@@ -1117,6 +1359,44 @@ class GameList(unittest.TestCase):
                 return False
 
         return lambda request, timeout: Response()
+
+    def test_instance_suggestions_are_checked(self):
+        problems = self.gamelist.problems
+        self.assertEqual(problems(self.entry(instance={"display": "Tablet", "cores": 4, "ram": 6144,
+                                                       "gpu": "host"})), [])
+        for wrong in ({}, [], {"display": "Huge"}, {"cores": 0}, {"cores": True}, {"ram": 512}, {"ram": 4096.5},
+                      {"gpu": "fast"}, {"speed": 2}):
+            self.assertTrue(problems(self.entry(instance=wrong)), wrong)
+
+    def test_instance_suggestion_summary(self):
+        found = self.entry(android="36", instance={"display": "Tablet", "cores": 4, "ram": 6144, "gpu": "host"})
+        self.assertEqual(self.gamelist.instance_summary(found),
+                         "Tablet  ·  Android 16  ·  4 cores  ·  6 GB  ·  graphics card")
+        self.assertEqual(self.gamelist.instance_summary(self.entry()), "")
+
+    def test_instance_settings_stay_within_this_pc(self):
+        found = self.entry(android="36", instance={"display": "Tablet", "cores": 8, "ram": 8192, "gpu": "auto"})
+        settings, less = self.gamelist.instance_settings(found, cores=16, memory=32768)
+        self.assertEqual(settings, {"display": "Tablet", "api": "36", "gpu": "auto", "cores": 8, "ram": 8192})
+        self.assertEqual(less, [])
+        settings, less = self.gamelist.instance_settings(found, cores=4, memory=8192)
+        self.assertEqual((settings["cores"], settings["ram"]), (4, 4096))
+        self.assertEqual(less, ["4 cores", "4 GB"])
+        # Without a display it is a phone, like any new instance
+        settings, _ = self.gamelist.instance_settings(self.entry(instance={"cores": 2}), cores=8, memory=16384)
+        self.assertEqual(settings, {"display": "Phone", "cores": 2})
+
+    def test_shared_entries_can_carry_the_instance_they_ran_on(self):
+        instance = instances.Instance(id="boxa", name="A", slot=1, width=1920, height=1080, density=240,
+                                      cores=4, ram=6144, gpu="host")
+        suggestion = self.gamelist.suggestion_from(instance)
+        self.assertEqual(suggestion, {"display": "Tablet", "cores": 4, "ram": 6144, "gpu": "host"})
+        made = self.gamelist.entry_for("com.example.game", "Example", "yes", instance=suggestion)
+        self.assertEqual(made["instance"], suggestion)
+        self.assertEqual(self.gamelist.problems(made), [])
+        # A size of your own isn't one of the displays an entry can name, so it is left out
+        instance.width = 1234
+        self.assertNotIn("display", self.gamelist.suggestion_from(instance))
 
     def test_every_game_in_the_repository_checks_out(self):
         # The index itself is rewritten on main by the Game list workflow, so a pull request that only adds a
@@ -1227,6 +1507,67 @@ class GameList(unittest.TestCase):
         self.assertEqual(calls[0][-1], "'market://details?id=com.example.game'")
         self.assertIn("android.intent.action.VIEW", calls[0])
 
+    def test_crashes_in_androids_event_log_are_found_for_one_game(self):
+        log = ("--------- beginning of events\n"
+               "11-27 10:00:00.000  1234  1250 I am_crash: [5678,0,com.example.game,953794116,"
+               "java.lang.RuntimeException,boom,Game.java,12,0]\n"
+               "11-27 10:01:00.000  1234  1250 I am_anr  : [0,5679,com.example.game,953794116,Input dispatching]\n"
+               "11-27 10:02:00.000  1234  1250 I am_crash: [5680,0,com.example.game.helper,1,x,y,z,1,0]\n"
+               "11-27 10:03:00.000  1234  1250 I am_proc_start: [0,5681,10100,com.example.game,activity]\n")
+        found = self.gamelist.crash_lines(log, "com.example.game")
+        self.assertEqual(len(found), 2)
+        self.assertEqual(self.gamelist.crash_lines(log, "com.other"), [])
+
+    def test_play_is_added_up_and_a_crash_counts_once(self):
+        gamelist = self.gamelist
+        crash = "11-27 10:00:00.000 I am_crash: [5678,0,com.example.game,1,x,y,z,1,0]"
+        gamelist.record_play("com.example.game", "36", 120, [crash])
+        record = gamelist.record_play("com.example.game", "36", 200.4, [crash])
+        self.assertEqual((record["seconds"], record["sessions"], record["crashes"]), (320, 2, 1))
+        self.assertIsNone(gamelist.play_record("com.example.game", "35"), "Android versions mixed up")
+
+    def test_a_game_is_ready_to_report_after_a_fair_run_and_only_until_done(self):
+        gamelist = self.gamelist
+        gamelist.record_play("com.example.game", "36", gamelist.REPORT_AFTER - 60)
+        self.assertEqual(gamelist.to_report(), [])
+        gamelist.record_play("com.example.game", "36", 60)
+        self.assertEqual([record["package"] for record in gamelist.to_report("36")], ["com.example.game"])
+        self.assertEqual(gamelist.to_report("35"), [])
+        gamelist.mark("com.example.game", "36", "done")
+        self.assertEqual(gamelist.to_report(), [])
+
+        # A game that dies on start is worth a report after a few tries
+        for number in range(3):
+            gamelist.record_play("com.example.crash", "36", 5, [f"I am_crash: [{number},0,com.example.crash,1]"])
+        record = gamelist.play_record("com.example.crash", "36")
+        self.assertTrue(gamelist.worth_reporting(record))
+        self.assertEqual(gamelist.guess_works(record), "no")
+        self.assertEqual(gamelist.guess_notes(record), "Closes by itself as soon as it opens.")
+
+    def test_a_game_the_list_already_covers_on_this_android_isnt_drafted(self):
+        gamelist = self.gamelist
+        gamelist.refresh(opener=self.opener(gamelist.build([self.entry(android="36")])))
+        gamelist.record_play("com.example.game", "36", gamelist.REPORT_AFTER)
+        gamelist.record_play("com.example.game", "35", gamelist.REPORT_AFTER)
+        self.assertEqual([record["api"] for record in gamelist.to_report()], ["35"])
+
+    def test_a_draft_guesses_from_what_was_seen_and_opens_as_a_new_file_on_github(self):
+        from urllib.parse import parse_qs, urlparse
+        gamelist = self.gamelist
+        self.assertEqual(gamelist.guess_works({"seconds": 900}), "yes")
+        self.assertEqual(gamelist.guess_notes({"seconds": 900}), "")
+        self.assertEqual(gamelist.guess_works({"seconds": 900, "crashes": 2}), "partly")
+        self.assertEqual(gamelist.guess_notes({"seconds": 900, "crashes": 2}), "Closed by itself 2 times while playing.")
+        self.assertEqual(gamelist.duration(20), "不到一分钟")
+        self.assertEqual(gamelist.duration(25 * 60), "25 分钟")
+        self.assertEqual(gamelist.duration(3 * 3600), "3 小时")
+        entry = gamelist.entry_for("com.example.game", "Example & Co", "yes", "50% faster?", android="36")
+        link = urlparse(gamelist.propose_link(entry))
+        self.assertEqual(link.path, "/Wolklaw/Androidbox/new/main/games")
+        query = parse_qs(link.query)
+        self.assertEqual(query["filename"], ["com.example.game.json"])
+        self.assertEqual(json.loads(query["value"][0]), entry)
+
     def offer_window(self, **prefs):
         from types import SimpleNamespace as N
         offers = []
@@ -1266,6 +1607,44 @@ class GameList(unittest.TestCase):
         MainWindow.offer_game_setup(window, N(package="com.example.game"))
         self.assertEqual(window.offers, [], "offered with the game list turned off")
 
+    def test_playing_a_game_with_drafts_on_notes_its_time_and_offers_its_entry_once(self):
+        try:
+            from androidbox.ui.window import MainWindow
+        except ImportError:
+            self.skipTest("Qt isn't installed")
+        from types import SimpleNamespace as N
+        from unittest import mock
+        gamelist = self.gamelist
+        crash = "11-27 10:00:00.000 I am_crash: [5678,0,com.example.game,1,x,y,z,1,0]"
+        emulator_ = N(apps=lambda: ["com.example.game"], crash_log=lambda: crash)
+        controller = N(instance=N(id="a", api="36"), state="on", on=True, package=None, apps=None, emulator=emulator_)
+        window = self.offer_window(game_list_drafts=True)
+        window.sessions = {}
+        window.offer.isVisible = lambda: False
+        window.run = lambda work, then=None, failed=None: then(work())
+        window.track_play = lambda c: MainWindow.track_play(window, c)
+        window.end_play = lambda c, *rest: MainWindow.end_play(window, c, *rest)
+        clock = [1000.0]
+        with mock.patch("time.monotonic", lambda: clock[0]):
+            for package in ("com.example.game", "com.android.launcher3", "com.example.game", None):
+                controller.package = package
+                window.track_play(controller)
+                clock[0] += gamelist.REPORT_AFTER / 2
+        record = gamelist.play_record("com.example.game", "36")
+        self.assertEqual((record["seconds"], record["sessions"], record["crashes"]), (gamelist.REPORT_AFTER, 2, 1))
+        self.assertIsNone(gamelist.play_record("com.android.launcher3", "36"), "noted an app Android came with")
+        self.assertEqual(len(window.offers), 1)
+        self.assertIn("doesn't say how", window.offers[0])
+
+        # Off, nothing is noted
+        gamelist.PLAYED.unlink()
+        window.prefs["game_list_drafts"] = False
+        controller.package = "com.example.game"
+        window.track_play(controller)
+        controller.package = None
+        window.track_play(controller)
+        self.assertEqual(gamelist.played(), {})
+
     def test_the_game_list_page_filters_and_offers_what_fits(self):
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
         try:
@@ -1280,7 +1659,9 @@ class GameList(unittest.TestCase):
                                                                      works="no")])
         self.gamelist.refresh(opener=self.opener(text))
         controller = N(on=True, apps=["com.example.game"], instance=N(name="Main", api="36"))
-        host = N(page="gamelist", active=lambda: controller, run=lambda *a, **k: None, prefs={"game_list": True})
+        host = N(page="gamelist", active=lambda: controller, run=lambda *a, **k: None,
+                 prefs={"game_list": True, "game_list_drafts": True})
+        self.gamelist.record_play("com.example.played", "36", self.gamelist.REPORT_AFTER, ["I am_crash: [1,0,com.example.played,1]"])
         page = pages.GameListPage(host)
         page.refresh()
         page.show()
@@ -1292,6 +1673,9 @@ class GameList(unittest.TestCase):
             return [button.text() for button in page.findChildren(QPushButton) if button.isVisibleTo(page)]
 
         self.assertIn("游戏 · 2", shown())
+        self.assertIn("在这里玩过但不在列表里 · 1", shown())
+        self.assertIn("Played 10 minutes on Android 16  ·  1 crash", shown())
+        self.assertIn("Draft it…", buttons())
         self.assertIn("使用配置", buttons())
         self.assertIn("打开", buttons())
         # A game that doesn't work isn't sent to Google Play
@@ -1331,3 +1715,146 @@ def test_volume_text_reads_like_the_toolbar_shows_it():
     assert volume_text({"muted": False, "level": 5, "max": 15}) == "音量 5/15"
     assert volume_text({"muted": True, "level": 5, "max": 15}) == "音量 5/15 已静音"
     assert volume_text(None) == "音量未知"
+
+
+class Dialogs(unittest.TestCase):
+    def setUp(self):
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        try:
+            from PySide6.QtWidgets import QApplication
+        except ImportError:
+            self.skipTest("Qt isn't installed")
+        self.app = QApplication.instance() or QApplication([])
+
+    def press(self, widget, key):
+        from PySide6.QtCore import QEvent, Qt
+        from PySide6.QtGui import QKeyEvent
+        self.app.sendEvent(widget, QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier))
+
+    def modal(self, kind=None):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QWidget
+        from androidbox.ui.widgets import Modal
+        self.parent = QWidget()
+        self.parent.resize(600, 400)
+        self.parent.show()
+        modal = Modal(self.parent, "Title", "Body")
+        pressed = []
+        cancel = modal.cancel()
+        modal.action("Go", lambda: pressed.append("go"), kind=kind)
+        modal.open()
+        self.app.processEvents()
+        return modal, cancel, pressed, Qt.Key.Key_Return
+
+    def test_enter_presses_the_main_action_once(self):
+        modal, _, pressed, enter = self.modal()
+        self.press(modal, enter)
+        self.press(modal, enter)
+        self.assertEqual(pressed, ["go"])
+
+    def test_enter_never_presses_a_danger_action(self):
+        modal, _, pressed, enter = self.modal(kind="danger")
+        self.press(modal, enter)
+        self.assertEqual(pressed, [])
+        self.assertFalse(modal.done)
+
+    def test_enter_on_a_focused_cancel_cancels(self):
+        modal, cancel, pressed, enter = self.modal()
+        cancel.setFocus()
+        self.press(modal, enter)
+        self.assertEqual(pressed, [])
+        self.assertTrue(modal.done)
+
+
+class FolderMemory(unittest.TestCase):
+    def host(self, folders):
+        from androidbox.ui.host import ScreenActions
+        host = ScreenActions.__new__(ScreenActions)
+        host.prefs = {"folders": folders}
+        host.set_pref = lambda key, value: host.prefs.__setitem__(key, value)
+        return host
+
+    def test_pickers_reopen_where_they_were_last_used(self):
+        folder = tempfile.mkdtemp()
+        host = self.host({})
+        host.remember_folder("backups", str(Path(folder) / "Main.abbackup"))
+        self.assertEqual(host.folder_for("backups"), folder)
+        self.assertEqual(host.folder_for("backups", "x.zip"), str(Path(folder) / "x.zip"))
+        host.remember_folder("pulls", folder)
+        self.assertEqual(host.prefs["folders"]["pulls"], folder)
+
+    def test_a_folder_that_is_gone_falls_back(self):
+        host = self.host({"apps": str(Path(tempfile.gettempdir()) / "androidbox-not-here")})
+        self.assertNotIn("androidbox-not-here", host.folder_for("apps"))
+        self.assertNotIn("androidbox-not-here", self.host("broken").folder_for("apps"))
+
+
+class CloneCleanup(unittest.TestCase):
+    def test_a_failed_copy_leaves_no_half_folder(self):
+        from unittest import mock
+        source = instances.from_dict({"id": "boxclonesrc", "name": "Src", "slot": 0})
+        source.folder.mkdir(parents=True, exist_ok=True)
+        (source.folder / "data.img").write_bytes(b"x")
+
+        def full_disk(src, dst, **_):
+            Path(dst).mkdir(parents=True)
+            raise OSError(28, "No space left on device")
+
+        with mock.patch("shutil.copytree", full_disk), mock.patch.object(instances, "new_id", lambda: "boxclonecopy"), \
+                self.assertRaises(OSError):
+            instances.clone(source, 1)
+        self.assertFalse((source.folder.parent / "boxclonecopy.avd").exists())
+        self.assertTrue((source.folder / "data.img").exists())
+
+
+class PhoneNumber(unittest.TestCase):
+    PROFILE = ('<EF name="EF_MSISDN" id="6F40"><SIMIO cmd="C0" p1="0" p2="0" p3="F" data="">144,0,62</SIMIO>'
+               '<SIMIO cmd="B2" p1="1" p2="4" p3="1C" data="">144,0,'
+               '000000000000000000000000000007915155214365F7FFFFFFFFFFFF</SIMIO></EF>')
+
+    def test_argument_keeps_only_a_plausible_number(self):
+        self.assertEqual(instances.phone_argument("+351 123-456-789"), "351123456789")
+        self.assertEqual(instances.phone_argument("(555) 010.2030"), "5550102030")
+        for bad in ("", "1234", "1234567890123456", "call me 5551234567"):
+            self.assertEqual(instances.phone_argument(bad), "")
+
+    def test_sim_profile_number_is_written_as_bcd(self):
+        changed = instances.sim_profile_with_number(self.PROFILE, "+351 123-456-789")
+        # 351123456789 with each pair of digits swapped is 53 11 32 54 76 98, behind length 07 and 91
+        self.assertIn("0000" + "07915311325476" + "98FFFFFFFFFFFF", changed)
+        self.assertEqual(len(changed), len(self.PROFILE))
+        self.assertIsNone(instances.sim_profile_with_number(self.PROFILE, "12"))
+        self.assertIsNone(instances.sim_profile_with_number("<nothing/>", "351123456789"))
+
+    def test_the_numbers_own_encoding_round_trips(self):
+        self.assertEqual(instances.sim_profile_with_number(self.PROFILE, "15551234567"), self.PROFILE)
+        self.assertIn("07915155214365F7", self.PROFILE)
+        # An odd number of digits is padded with F
+        self.assertIn("0791" + "5155214365F7", instances.sim_profile_with_number(self.PROFILE, "15551234567"))
+
+    SIM = ('<EF name="EF_ICCID" id="2FE2"><SIMIO cmd="B0" p1="0" p2="0" p3="A" data="">144,0,98683081462002318379'
+           '</SIMIO><CCID>89860318640220133897</CCID></EF>'
+           '<EF name="EF_IMSI" id="6F07"><CIMI>310260000000000</CIMI></EF>'
+           '<EF name="EF_AD" id="6FAD"><SIMIO cmd="B0" p1="0" p2="0" p3="4" data="">144,0,00000003</SIMIO></EF>')
+
+    def test_the_sim_takes_the_country_and_carrier_of_the_number(self):
+        profile = instances.sim_profile_with_country(self.SIM, "351912345678")
+        self.assertIn("<CIMI>268060000000000</CIMI>", profile)    # MCC 268 (Portugal), MNC 06
+        self.assertIn("<CCID>89351600000000013389</CCID>", profile)
+        self.assertIn("144,0,98536100000000103398<", profile)       # the same ICCID, nibbles swapped
+        self.assertIn("144,0,00000002<", profile)                   # a two-digit network code
+        mexico = instances.sim_profile_with_country(self.SIM, "525551234567")
+        self.assertIn("<CIMI>334020000000000</CIMI>", mexico)
+        self.assertIn("144,0,00000003<", mexico)                    # three digits
+
+    def test_the_sim_is_left_alone_for_the_us_or_an_unknown_country(self):
+        self.assertEqual(instances.sim_profile_with_country(self.SIM, "15551234567"), self.SIM)
+        self.assertEqual(instances.sim_profile_with_country(self.SIM, "99912345678"), self.SIM)
+        self.assertEqual(instances.sim_profile_with_country("<nothing/>", "351912345678"), "<nothing/>")
+
+    def test_the_longest_calling_code_wins(self):
+        self.assertEqual(instances.country_sim("351912345678")[0], "351")
+        self.assertEqual(instances.country_sim("4915112345")[0], "49")
+        self.assertEqual(instances.country_sim("358401234567")[0], "358")
+        self.assertIsNone(instances.country_sim("15551234567"))
+

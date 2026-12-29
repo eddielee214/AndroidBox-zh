@@ -1,3 +1,4 @@
+import math
 import queue
 import threading
 import time
@@ -7,8 +8,8 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QWidget
 
-from .. import emulator, gamepad, installer, keymap, macros
-from ..bridge import KEYDOWN, KEYUP
+from .. import emulator, gamepad, helper, installer, keymap, macros
+from ..proto import emulator_controller_pb2 as pb
 from .theme import COLORS
 from .widgets import button, styled, text_font
 
@@ -26,6 +27,11 @@ TILT_DEGREES = 25.0
 TILT_STEP = 0.25
 TILT_INTERVAL = 0.016
 DIRECTION_NAMES = ["上", "左", "下", "右"]
+# Controls whose reach is drawn as a ring, which can be resized by dragging its edge
+SIZED = (*keymap.FOUR_KEYS, "skill")
+# Keys that belong to the desktop and are never bound: Meta opens the start menu
+UNBINDABLE = {"Meta", "Super", "Hyper"}
+
 HINTS = {
     None: "点击放置按键 拖动可移动 右键删除 滚轮调整大小",
     "aim": "按下用来开关射击模式的键 滚动滚轮调整灵敏度",
@@ -65,6 +71,7 @@ PAD_KEYS = {
     "Pad Up": "ArrowUp", "Pad Down": "ArrowDown", "Pad Left": "ArrowLeft", "Pad Right": "ArrowRight",
 }
 
+KEYDOWN, KEYUP = pb.KeyboardEvent.keydown, pb.KeyboardEvent.keyup
 # Real gamepad buttons (BUTTON_A and friends) for the legacy OUYA/GameStick image, as the scancodes its
 # key layout is given (see emulator.PAD_SCANCODES); the modern images it otherwise runs don't take them,
 # so there every pad button keeps acting like a remote (Pad A opens, Pad B goes back) instead
@@ -133,7 +140,12 @@ class Tilter:
         self.current = (0.0, 0.0)
         self.base = 0
         self.wake = threading.Event()
+        self.ended = False
         threading.Thread(target=self.run, daemon=True).start()
+
+    def end(self):
+        self.ended = True
+        self.wake.set()
 
     def aim(self, sideways, forward):
         target = (max(-1.5, min(1.5, sideways)), max(-1.5, min(1.5, forward)))
@@ -145,6 +157,8 @@ class Tilter:
         while True:
             self.wake.wait()
             self.wake.clear()
+            if self.ended:
+                return
             while self.current != self.target:
                 bridge = self.phone.bridge
                 if not bridge:
@@ -175,9 +189,15 @@ class Gestures:
 
     def run(self):
         while True:
-            for touches, pause in self.queue.get():
+            path = self.queue.get()
+            if path is None:
+                return
+            for touches, pause in path:
                 self.send(touches)
                 time.sleep(pause)
+
+    def end(self):
+        self.queue.put(None)
 
     def send(self, touches):
         bridge = self.phone.bridge
@@ -291,6 +311,8 @@ class PhoneView(QWidget):
         self.gestures = Gestures(self)
         self.tilter = Tilter(self)
         self.dragging_end = False
+        self.resizing = False
+        self.wheel_steps = 0.0
         self.edit_bar = EditBar(self)
         self.scroller = Scroller(self)
 
@@ -298,16 +320,42 @@ class PhoneView(QWidget):
         if self.controller:
             self.controller.attached.disconnect(self.restream)
             self.controller.app_changed.disconnect(self.load_controls)
-        self.stop_stream()
+            self.controller.changed.disconnect(self.sync_input_method)
+            self.controller.app_changed.disconnect(self.sync_input_method)
+        # Released first: once the stream is let go of there is nowhere to send the releases
         self.release_input()
+        self.stop_stream()
         self.finish_editing()
         self.controller = controller
         self.image = None
         if controller:
             controller.attached.connect(self.restream)
             controller.app_changed.connect(self.load_controls)
+            controller.changed.connect(self.sync_input_method)
+            controller.app_changed.connect(self.sync_input_method)
         self.load_controls()
+        self.sync_input_method()
         self.restream()
+
+    def sync_input_method(self):
+        """The PC's input method (Persian, Chinese, the emoji picker) is only listened to when the helper can type
+        what it produces, and not over a game's own keys, where it would get between them"""
+        on = bool(self.controller and self.controller.can_type_unicode() and not self.game_controls_active())
+        self.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, on)
+
+    def inputMethodEvent(self, event):
+        text = event.commitString()
+        if text and self.bridge and not self.editing:
+            self.type_text(text)
+        event.accept()
+
+    def type_text(self, text):
+        """Android's text command only types ASCII, so anything else goes through the helper when it's there"""
+        # Letters typed while the helper is still working go behind it, or they'd land before the text ahead of them
+        if self.controller.can_type_unicode() and (helper.needs_helper(text) or self.controller.typing_busy):
+            self.controller.type_unicode(text)
+        else:
+            self.bridge.text(text)
 
     def restream(self):
         self.stop_stream()
@@ -372,8 +420,8 @@ class PhoneView(QWidget):
 
     def hideEvent(self, event):
         self.pad_timer.stop()
-        self.stop_stream()
         self.release_input()
+        self.stop_stream()
 
     def resizeEvent(self, event):
         self.restream_timer.start()
@@ -638,9 +686,18 @@ class PhoneView(QWidget):
 
     def mouseMoveEvent(self, event):
         if self.editing:
+            if not self.dragging:
+                edge = any(self.edge_at(control, event.position()) for control in self.controls)
+                self.setCursor(Qt.CursorShape.SizeFDiagCursor if edge else Qt.CursorShape.ArrowCursor)
             if self.dragging and self.selected is not None:
                 control = self.controls[self.selected]
-                if self.dragging_end:
+                if self.resizing:
+                    center, _ = self.ring(control)
+                    offset = event.position() - center
+                    rect = self.frame_rect()
+                    control.size = min(0.3, max(0.04, math.hypot(offset.x(), offset.y())
+                                                / min(rect.width(), rect.height())))
+                elif self.dragging_end:
                     control.x2, control.y2 = self.normalized(event.position())
                 else:
                     control.x, control.y = self.normalized(event.position())
@@ -660,6 +717,7 @@ class PhoneView(QWidget):
             if self.dragging:
                 self.dragging = False
                 self.dragging_end = False
+                self.resizing = False
                 self.save_controls()
             return
         if self.shooting:
@@ -674,7 +732,13 @@ class PhoneView(QWidget):
     def wheelEvent(self, event):
         if self.editing:
             if self.selected is not None:
-                self.resize_control(self.controls[self.selected], event.angleDelta().y() / 120)
+                # Shift (and Alt on some desktops) turns the wheel sideways, so either direction counts
+                delta = event.angleDelta()
+                self.wheel_steps += (delta.y() or delta.x()) / 120
+                steps = int(self.wheel_steps)
+                if steps:
+                    self.wheel_steps -= steps
+                    self.resize_control(self.controls[self.selected], steps)
             return
         if not self.bridge:
             return
@@ -704,7 +768,7 @@ class PhoneView(QWidget):
             return
         text = typed_text(event)
         if text:
-            self.bridge.text(text)
+            self.type_text(text)
             return
         key = ANDROID_KEYS.get(event.key())
         if key:
@@ -767,8 +831,17 @@ class PhoneView(QWidget):
     def send_pad_events(self):
         # One at a time and in order, off the UI thread: each goes through the emulator's console
         while True:
-            target, code, down = self.pad_events.get()
+            event = self.pad_events.get()
+            if event is None:
+                return
+            target, code, down = event
             target.raw_key(code, down)
+
+    def retire(self):
+        """For a view that goes away with its window: lets its helper threads finish, which also lets it be freed"""
+        self.pad_events.put(None)
+        self.gestures.end()
+        self.tilter.end()
 
     def focusNextPrevChild(self, forward):
         return False
@@ -808,6 +881,8 @@ class PhoneView(QWidget):
         self.stop_shooting()
         self.package = self.controller.package if self.controller else None
         self.controls = keymap.load(self.package) if self.package else []
+        # The new layout forgets what the old one held, so that is lifted now
+        self.send_touches(self.engine.release_all())
         self.engine.use(self.controls)
         self.selected = None
         self.update()
@@ -840,6 +915,7 @@ class PhoneView(QWidget):
         self.controls[:] = [control for control in self.controls if control.complete()]
         self.save_controls()
         self.edit_bar.hide()
+        self.unsetCursor()
         self.editing_changed.emit(False)
         self.update()
 
@@ -852,7 +928,7 @@ class PhoneView(QWidget):
         self.bind_step = 0
         kind = self.controls[index].kind if index is not None else None
         if kind in keymap.FOUR_KEYS:
-            hint = f"按下 {DIRECTION_NAMES[self.bind_step]} 方向的键"
+            hint = f"请按 {DIRECTION_NAMES[self.bind_step]} 对应的键 拖动边缘或滚动滚轮可以调整大小"
         else:
             hint = HINTS.get(kind, "为这个位置按一个键或手柄按钮")
         self.edit_bar.hint.setText(hint)
@@ -862,8 +938,13 @@ class PhoneView(QWidget):
     def control_at(self, position):
         rect = self.frame_rect()
         span = min(rect.width(), rect.height())
+        # The selected ring's edge comes first, so it can be grabbed even where another control overlaps
+        if self.selected is not None and self.edge_at(self.controls[self.selected], position):
+            return self.selected, False
         for index in reversed(range(len(self.controls))):
             control = self.controls[index]
+            if self.edge_at(control, position):
+                return index, False
             if control.kind == "swipe":
                 end_u, end_v = control.end()
                 tip = QPointF(rect.left() + end_u * rect.width(), rect.top() + end_v * rect.height())
@@ -875,9 +956,22 @@ class PhoneView(QWidget):
                 return index, False
         return None, False
 
+    def ring(self, control):
+        rect = self.frame_rect()
+        center = QPointF(rect.left() + control.x * rect.width(), rect.top() + control.y * rect.height())
+        return center, control.size * min(rect.width(), rect.height())
+
+    def edge_at(self, control, position):
+        if control.kind not in SIZED:
+            return False
+        center, radius = self.ring(control)
+        offset = position - center
+        return abs(math.hypot(offset.x(), offset.y()) - radius) <= 8
+
     def edit_press(self, event):
         index, tip = self.control_at(event.position())
         self.dragging_end = tip
+        self.resizing = index is not None and self.edge_at(self.controls[index], event.position())
         if event.button() == Qt.MouseButton.RightButton:
             if index is not None:
                 del self.controls[index]
@@ -902,13 +996,13 @@ class PhoneView(QWidget):
             self.bind(key_name(event))
 
     def bind(self, name):
-        if self.selected is None:
+        if self.selected is None or name in UNBINDABLE:
             return
         control = self.controls[self.selected]
         if control.kind in keymap.FOUR_KEYS:
             control.keys[self.bind_step] = name
             self.bind_step = (self.bind_step + 1) % 4
-            self.edit_bar.hint.setText(f"按下 {DIRECTION_NAMES[self.bind_step]} 方向的键")
+            self.edit_bar.hint.setText(f"请按 {DIRECTION_NAMES[self.bind_step]} 对应的键 拖动边缘或滚动滚轮可以调整大小")
         else:
             control.key = name
         self.save_controls()

@@ -1,6 +1,6 @@
 import posixpath
-from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QAbstractItemView, QComboBox, QFileDialog, QListWidget, QListWidgetItem, QSizePolicy
 
 from .tasks import background
@@ -65,6 +65,15 @@ class FileBrowser(Modal):
     def remote(self, name):
         return posixpath.join(self.path, name.rstrip("/"))
 
+    def keyPressEvent(self, event):
+        # Enter on a folder opens it, like a double-click. On a file, or with the list not focused, it saves
+        item = self.names.currentItem() if self.names.hasFocus() else None
+        name = item.data(256) if item else None
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and name and (name == UP or name.endswith("/")):
+            self.enter(item)
+            return
+        super().keyPressEvent(event)
+
     def enter(self, item):
         name = item.data(256)
         if name == UP:
@@ -76,9 +85,11 @@ class FileBrowser(Modal):
         chosen = [self.remote(item.data(256)) for item in self.names.selectedItems()
                   if item.data(256) not in (UP, None)]
         sources = chosen or [self.path]
-        destination = QFileDialog.getExistingDirectory(self, "保存到", str(Path.home() / "Downloads"))
+        owner = self.parentWidget().window()
+        destination = QFileDialog.getExistingDirectory(self, "保存到", owner.folder_for("pulls"))
         if not destination:
             return False
+        owner.remember_folder("pulls", destination)
         emulator = self.controller.emulator
 
         def work():

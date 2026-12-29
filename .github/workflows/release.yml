@@ -1,22 +1,31 @@
 name: Release
 
 # Every push to main that raises the version in androidbox/__init__.py builds the installer and publishes it as a
-# release. Installed copies of Androidbox look for the newest release and offer to update themselves from it.
+# release, with the Windows installer and the Linux package. Installed copies of Androidbox look for the newest release
+# and offer to update themselves from it.
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      test:
+        description: Build and sign the current version without publishing it
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  release:
+  build:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      released: ${{ steps.version.outputs.released }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,7 +41,7 @@ jobs:
           # The Chinese build tags its releases zh-v<version>, so they never collide with the original project's
           # v<version> tags that came along with the fork
           gh release view "zh-v$version" --json tagName *> $null
-          $released = if ($LASTEXITCODE -eq 0) { "true" } else { "false" }
+          $released = if ($LASTEXITCODE -eq 0 -and "${{ inputs.test }}" -ne "true") { "true" } else { "false" }
           "version=$version" >> $env:GITHUB_OUTPUT
           "released=$released" >> $env:GITHUB_OUTPUT
           Write-Host "Version $version, already released: $released"
@@ -80,13 +89,62 @@ jobs:
           }
           Stop-Process -Id $app.Id -Force
 
-      - name: Publish the release
+      - name: Check the command line program
         if: steps.version.outputs.released == 'false'
+        shell: pwsh
+        run: |
+          $env:ANDROIDBOX_HOME = Join-Path $env:RUNNER_TEMP "androidbox-cli"
+          New-Item -ItemType Directory -Force $env:ANDROIDBOX_HOME | Out-Null
+          dist\Androidbox\androidbox-cli.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "androidbox-cli --version failed" }
+          dist\Androidbox\androidbox-cli.exe list --json
+          if ($LASTEXITCODE -ne 0) { throw "androidbox-cli list failed" }
+
+      - name: Pack the Linux release
+        if: steps.version.outputs.released == 'false'
+        shell: pwsh
+        run: |
+          # The source with its install script: Linux copies installed with install.sh download it and run the script
+          # again to update themselves. autocrlf off keeps the files exactly as committed, with Linux line endings
+          $version = "${{ steps.version.outputs.version }}"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          git -c core.autocrlf=false archive --format=tar.gz --prefix="Androidbox-$version/" -o "dist/Androidbox-$version-linux.tar.gz" HEAD
+          if ($LASTEXITCODE -ne 0) { throw "Packing the Linux release failed" }
+
+      - uses: actions/upload-artifact@v4
+        if: steps.version.outputs.released == 'false'
+        with:
+          name: unsigned
+          path: |
+            dist/Androidbox-Setup-*.exe
+            dist/Androidbox-*-linux.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  # The Chinese build has no signing certificate, so the installer is published unsigned
+  publish:
+    needs: build
+    if: needs.build.outputs.released == 'false'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+          path: dist
+
+      - name: Publish the release
+        if: ${{ !inputs.test }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $version = "${{ steps.version.outputs.version }}"
+          $version = "${{ needs.build.outputs.version }}"
           $previous = gh release view --json tagName --jq .tagName 2>$null
           # The newest release's tag may not be in this checkout, and then there is nothing to compare against
           if ($previous) { git rev-parse --verify --quiet "refs/tags/$previous" *> $null; if ($LASTEXITCODE -ne 0) { $previous = $null } }
@@ -96,11 +154,12 @@ jobs:
           $notes = "点「下载」，然后从页面打开安装程序。你的实例和设置都会保留。`n`n$changes"
           Set-Content -Path notes.md -Value $notes -Encoding utf8
           $installer = "dist/Androidbox-Setup-$version.exe"
+          $linux = "dist/Androidbox-$version-linux.tar.gz"
           gh release view "zh-v$version" --json tagName *> $null
           if ($LASTEXITCODE -eq 0) {
             # Someone published this version while the build ran: add the installer to that release, don't fail
-            gh release upload "zh-v$version" $installer --clobber
+            gh release upload "zh-v$version" $installer $linux --clobber
           } else {
-            gh release create "zh-v$version" $installer --title "Androidbox $version 汉化版" --notes-file notes.md --target $env:GITHUB_SHA
+            gh release create "zh-v$version" $installer $linux --title "Androidbox $version 汉化版" --notes-file notes.md --target $env:GITHUB_SHA
           }
           if ($LASTEXITCODE -ne 0) { throw "Publishing the release failed" }

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.wolklaw.androidbox.helper"
+    android:versionCode="1"
+    android:versionName="1.0">
+
+    <uses-sdk android:minSdkVersion="16" android:targetSdkVersion="35" />
+
+    <!-- Lets the notification part show an app's name instead of its package name. Only apps with a launcher
+         entry are visible to it, which is every app that matters here. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:label="Androidbox helper"
+        android:allowBackup="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- A keyboard with no keys: it exists so Androidbox can hand it text to type, in any language -->
+        <service
+            android:name=".TypeService"
+            android:label="Androidbox helper"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/method" />
+        </service>
+
+        <receiver android:name=".TypeReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="dev.wolklaw.androidbox.helper.TYPE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Only works once the user (or Androidbox, over adb) allows it to read notifications -->
+        <service
+            android:name=".NotificationService"
+            android:label="Androidbox helper"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

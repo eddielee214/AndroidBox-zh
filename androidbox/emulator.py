@@ -10,13 +10,17 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import bridge, installer, instances, native, paths, socks_relay
+from . import camfeed, helper, installer, instances, native, paths, socks_relay
 
 AD_BLOCKING_DNS = "dns.adguard-dns.com"
 # Tools like Android Studio and Godot restart the shared adb server on 5037 whenever they like, which drops
 # every running instance, so Androidbox keeps its own
 ADB_SERVER_PORT = "5137"
 QUICK_BOOT_LIMIT = 45
+# A full start that still hasn't finished after this long won't: the first start of a new image takes a few
+# minutes at most, and the emulated ARM phone for Android 4.1 is the slowest by far
+COLD_BOOT_LIMIT = 15 * 60
+LEGACY_COLD_BOOT_LIMIT = 30 * 60
 APP_PACKAGES = {".apk", ".apks", ".xapk", ".apkm"}
 # The Android 4.1 guest's only input device is the emulator's keyboard, and the kernel drops any key it
 # didn't declare, which includes the Linux gamepad codes (BTN_A and friends). It does declare these spare
@@ -106,6 +110,14 @@ class Emulator:
 
     def start(self, wipe=False, fresh=False):
         fresh = instances.write_avd(self.instance) or fresh
+        # The emulator keeps a lock file in ~/.android even though ANDROID_USER_HOME points elsewhere. On a PC
+        # that never had Android tools the folder isn't there, and it retries for ever instead of booting
+        android = Path.home() / ".android"
+        android.mkdir(exist_ok=True)
+        # The emulator also hands Android whatever adb key is there at launch, and adb only makes one when it first
+        # runs. Without it Android boots but refuses everything adb asks
+        if not (android / "adbkey").exists():
+            run([str(paths.ADB), "keygen", str(android / "adbkey")])
         # The emulator leaves dynamic GLES off by default, which caps Android 11 at OpenGL ES 2.0 and
         # makes the Play Store hide every game that needs ES 3, BitLife among them
         args = [str(installer.emulator_exe(self.instance.api)), "-avd", self.instance.id,
@@ -123,7 +135,10 @@ class Emulator:
             args.append("-no-metrics")
         if wipe:
             args.append("-wipe-data")
-        if fresh:
+        if not self.instance.quick_boot:
+            # Neither loads Android's saved state nor saves one on the way out; saved states still work
+            args.append("-no-snapshot")
+        elif fresh:
             args.append("-no-snapshot-load")
         self.close_relay()
         proxy = instances.proxy_argument(self.instance.proxy)
@@ -135,17 +150,53 @@ class Emulator:
             proxy = self.relay.address
         if proxy:
             args += ["-http-proxy", proxy]
+        if phone := instances.phone_argument(self.instance.phone_number):
+            args += ["-phone-number", phone]
+            if profile := self.sim_profile(phone):
+                # Android 12 and newer ignore -phone-number: the number lives on the SIM the modem reads
+                args += ["-icc-profile", str(profile)]
         if self.instance.network in instances.NETWORK_PROFILES:
             _, speed, delay = instances.NETWORK_PROFILES[self.instance.network]
             args += ["-netspeed", speed, "-netdelay", delay]
+        feeds = self.camera_feeds()
+        for side, pipe, _ in feeds:
+            args += [f"-camera-{side}", f"videofile:{camfeed.pipe_path(pipe)}"]
         self.wait_for_previous_run()
-        self.quick_boot = (self.instance.folder / "snapshots" / "default_boot").exists() and not (wipe or fresh)
+        quick = self.instance.folder / "snapshots" / "default_boot"
+        if not self.instance.quick_boot:
+            # A state left from before Quick Boot was turned off would put Android back weeks if it's turned on again
+            shutil.rmtree(quick, ignore_errors=True)
+        self.quick_boot = quick.exists() and not (wipe or fresh)
         self.started = time.monotonic()
         paths.LOGS.mkdir(parents=True, exist_ok=True)
         native.exclude_from_error_reporting()
         with open(self.instance.log, "w") as log, native.without_crash_dialogs():
             self.process = subprocess.Popen(args, env=environment(), stdout=log, stderr=subprocess.STDOUT,
                                             **native.child_options())
+        for _, pipe, camera in feeds:
+            camfeed.launch(pipe, self.process.pid, camera)
+
+    def camera_feeds(self):
+        """(side, pipe name, camera) for each of Android's cameras that Androidbox has to feed itself"""
+        chosen = {side: getattr(self.instance, f"{side}_camera") for side in ("front", "back")}
+        if not (self.instance.camera and any(chosen.values()) and native.WINDOWS
+                and not installer.needs_legacy_emulator(self.instance.api)):
+            return []
+        fed = camfeed.fed(instances.webcams())
+        return [(side, f"{self.instance.id}-{side}", name) for side, name in chosen.items() if name in fed]
+
+    def sim_profile(self, number):
+        """A copy of the image's SIM profile carrying this number, or None when the image has no such SIM"""
+        template = paths.SDK / installer.image_dir(self.instance.api) / instances.SIM_PROFILE
+        try:
+            profile = instances.sim_profile_with_number(template.read_text(encoding="utf-8"), number)
+            if profile is None:
+                return None
+            target = self.instance.folder / "icc-profile.xml"
+            target.write_text(profile, encoding="utf-8")
+        except OSError:
+            return None
+        return target
 
     def sdcard(self):
         """The SD card image of an Android 4.1 instance, made on first use. Android 4.1 keeps every app's saves,
@@ -164,7 +215,7 @@ class Emulator:
         # A previous emulator still winding down makes the new one quit with "Running multiple emulators with
         # the same AVD", so give it a moment, end it if it won't go, and clear the lock a dead one left behind
         pid = self.qemu_pid()
-        if pid and process_alive(pid):
+        if pid and process_alive(pid) and native.is_emulator(pid):
             deadline = time.monotonic() + 10
             while process_alive(pid) and time.monotonic() < deadline:
                 time.sleep(0.2)
@@ -195,7 +246,7 @@ class Emulator:
         if not self.lock.exists():
             return False
         pid = self.qemu_pid()
-        return pid is None or process_alive(pid)
+        return pid is None or process_alive(pid) and native.is_emulator(pid)
 
     def fully_stopped(self):
         return not self.running() and not self.locked()
@@ -211,11 +262,19 @@ class Emulator:
             # adb refuses a guest that is up, and its screen is where the prompt to allow it shows,
             # so ask the emulator itself instead of waiting for adb forever
             token = self.grpc_token()
+            # gRPC takes a while to load, and most commands never talk to the emulator this way
+            from . import bridge
             return bool(token) and bridge.booted(self.instance.grpc_port, token)
         return False
 
     def stuck(self):
         return self.quick_boot and time.monotonic() - self.started > QUICK_BOOT_LIMIT
+
+    def hung(self):
+        """Whether a full start made by this Androidbox has run so long that it won't finish. One already running
+        when Androidbox opened has no known start time, so it is left alone"""
+        limit = LEGACY_COLD_BOOT_LIMIT if installer.needs_legacy_emulator(self.instance.api) else COLD_BOOT_LIMIT
+        return bool(self.started) and not self.quick_boot and time.monotonic() - self.started > limit
 
     def grpc_token(self):
         found = []
@@ -275,7 +334,7 @@ class Emulator:
         # Not force_stop: that name belongs to the method below that ends one app inside Android
         pids = [self.process.pid] if self.process else []
         pid = self.qemu_pid()
-        if pid:
+        if pid and native.is_emulator(pid):
             pids.append(pid)
         for pid in pids:
             native.kill_tree(pid)
@@ -283,7 +342,8 @@ class Emulator:
     def qemu_pid(self):
         try:
             file = self.lock / "pid" if self.lock.is_dir() else self.lock
-            return int(file.read_text().split()[0])
+            # Linux's emulator ends the number with a NUL byte
+            return int(file.read_text().replace("\0", " ").split()[0])
         except (OSError, ValueError, IndexError):
             return None
 
@@ -346,7 +406,9 @@ class Emulator:
             for obb in Path(folder).rglob("*.obb"):
                 target = f"/sdcard/Android/obb/{obb.parent.name}/{obb.name}"
                 self.adb("shell", f"mkdir -p /sdcard/Android/obb/{obb.parent.name}")
-                self.adb("push", str(obb), target, timeout=1800)
+                code, output = self.adb("push", str(obb), target, timeout=1800)
+                if code != 0:
+                    return False, f"应用已安装 但游戏数据没有复制过去 {last_line(output)}"
         return True, ""
 
     def remote_size(self, target):
@@ -476,6 +538,11 @@ class Emulator:
     def launch(self, package):
         self.adb("shell", "monkey", "-p", package, "-c", "android.intent.category.LAUNCHER", "1", timeout=20)
 
+    def crash_log(self):
+        """Android's record of apps that crashed or stopped responding, for the game list's drafts"""
+        code, output = self.adb("shell", "logcat", "-b", "events", "-d", "am_crash:I", "am_anr:I", "'*:S'", timeout=15)
+        return output if code == 0 else ""
+
     def apps(self):
         code, output = self.adb("shell", "pm", "list", "packages", "-3", timeout=20)
         if code != 0:
@@ -503,6 +570,28 @@ class Emulator:
     def uninstall(self, package):
         code, output = self.adb("uninstall", package, timeout=120)
         return code == 0 and "Success" in output
+
+    def helper_installed(self):
+        return helper.installed(self.adb)
+
+    def install_helper(self):
+        return helper.install(self.adb, self.install, self.uninstall)
+
+    def remove_helper(self):
+        return helper.remove(self.adb, self.uninstall)
+
+    def grant_helper_notifications(self):
+        return helper.grant_listener(self.adb)
+
+    def type_unicode(self, text):
+        return helper.type_text(self.adb, text)
+
+    def notification_tail(self, show):
+        command = helper.logcat_command(paths.ADB, self.instance.serial)
+        return helper.NotificationTail(command, environment(), show)
+
+    def memory(self):
+        return helper.memory(self.adb)
 
     def audio(self):
         code, output = self.adb("shell", "dumpsys", "audio", timeout=10)
@@ -560,6 +649,10 @@ class Emulator:
         if not pid:
             return
         native.set_priority(pid, eco)
+
+    def set_cpu_limit(self, percent):
+        pid = self.qemu_pid()
+        return bool(pid) and native.set_cpu_limit(pid, percent)
 
     @property
     def recording(self):

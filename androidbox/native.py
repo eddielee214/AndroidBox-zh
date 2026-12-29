@@ -7,6 +7,8 @@ import os
 import signal
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 WINDOWS = sys.platform == "win32"
@@ -60,6 +62,30 @@ def process_alive(pid):
         return True
 
 
+def program_name(pid):
+    """The file name of the program a process runs, or None when it can't be looked into"""
+    if WINDOWS:
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return None
+        path, size = ctypes.create_unicode_buffer(1024), ctypes.c_ulong(1024)
+        found = ctypes.windll.kernel32.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size))
+        ctypes.windll.kernel32.CloseHandle(handle)
+        return os.path.basename(path.value) if found else None
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as file:
+            program = file.read().split(b"\0")[0]
+    except OSError:
+        return None
+    return os.path.basename(os.fsdecode(program)) or None
+
+
+def is_emulator(pid):
+    """False only when the process is surely something else, such as a program given a dead emulator's id"""
+    name = program_name(pid)
+    return name is None or any(part in name.lower() for part in ("qemu", "emulator"))
+
+
 def kill_tree(pid):
     """Ends a process and the ones it started"""
     if WINDOWS:
@@ -86,10 +112,90 @@ def set_priority(pid, eco):
             ctypes.windll.kernel32.SetPriorityClass(handle, 0x4000 if eco else 0x20)
             ctypes.windll.kernel32.CloseHandle(handle)
         return
-    # Raising a process's niceness is always allowed, lowering it again needs a privilege a normal user hasn't got.
-    # So Eco takes effect at once but is only undone for the next start
-    with contextlib.suppress(OSError):
-        os.setpriority(os.PRIO_PROCESS, pid, 10 if eco else 0)
+    try:
+        _set_scope(pid, [("CPUWeight", _variant("t", ECO_WEIGHT if eco else NORMAL_WEIGHT))])
+    except (OSError, ValueError):
+        # No systemd user manager to ask. Raising a process's niceness is always allowed, lowering it again needs a
+        # privilege a normal user hasn't got, so then Eco takes effect at once but is only undone for the next start
+        with contextlib.suppress(OSError):
+            os.setpriority(os.PRIO_PROCESS, pid, 10 if eco else 0)
+
+
+SYSTEMD = ("org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager")
+ECO_WEIGHT, NORMAL_WEIGHT = 20, 100
+
+
+# systemd's "no limit" for a time value
+INFINITY = (1 << 64) - 1
+# Windows job objects, one per emulator, kept so its limit can be changed or lifted while it runs
+_jobs = {}
+
+
+def _variant(kind, value):
+    from .dbus import Variant
+    return Variant(kind, value)
+
+
+def _set_scope(pid, properties):
+    """Puts the process in a systemd scope of its own and sets properties on that scope, such as its share of the
+    processor or a cap on it. Unlike niceness, these can be changed again without root while Android runs"""
+    from . import dbus
+    bus = dbus.session()
+    name = f"androidbox-emulator-{pid}.scope"
+    try:
+        bus.call(*SYSTEMD, "SetUnitProperties", "sba(sv)", (name, True, properties))
+    except dbus.DBusError as error:
+        if error.name != "org.freedesktop.systemd1.NoSuchUnit":
+            raise
+        bus.call(*SYSTEMD, "StartTransientUnit", "ssa(sv)a(sa(sv))", (name, "fail", [
+            ("Description", _variant("s", "由 Androidbox 启动的 Android")),
+            ("PIDs", _variant("au", [pid])), *properties], []))
+
+
+def cpu_quota(percent, cores=None):
+    """systemd's CPUQuotaPerSecUSec for a share of the whole PC: 100% of one core is a million microseconds"""
+    if not percent:
+        return INFINITY
+    return int(percent / 100 * (cores or os.cpu_count() or 1) * 1_000_000)
+
+
+def set_cpu_limit(pid, percent):
+    """Caps the process at a share of the whole PC's processor, 0 for no cap. False if this PC can't do it"""
+    percent = max(0, min(100, int(percent or 0)))
+    if WINDOWS:
+        return _set_job_cap(pid, percent)
+    try:
+        _set_scope(pid, [("CPUQuotaPerSecUSec", _variant("t", cpu_quota(percent)))])
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+class _CpuRate(ctypes.Structure):
+    _fields_ = [("ControlFlags", ctypes.c_uint32), ("CpuRate", ctypes.c_uint32)]
+
+
+def _set_job_cap(pid, percent):
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    job = _jobs.get(pid)
+    if not job:
+        if not percent:
+            return True
+        job = kernel32.CreateJobObjectW(None, None)
+        # PROCESS_SET_QUOTA and PROCESS_TERMINATE, which AssignProcessToJobObject needs
+        process = kernel32.OpenProcess(0x0100 | 0x0001, False, pid)
+        if not job or not process:
+            job and kernel32.CloseHandle(job)
+            return False
+        assigned = kernel32.AssignProcessToJobObject(job, process)
+        kernel32.CloseHandle(process)
+        if not assigned:
+            kernel32.CloseHandle(job)
+            return False
+        _jobs[pid] = job
+    # JOB_OBJECT_CPU_RATE_CONTROL_ENABLE and HARD_CAP, the rate in hundredths of a percent of every core
+    info = _CpuRate(0x1 | 0x4, percent * 100) if percent else _CpuRate(0, 0)
+    return bool(kernel32.SetInformationJobObject(job, 15, ctypes.byref(info), ctypes.sizeof(info)))
 
 
 def _stat_fields(pid):
@@ -239,13 +345,50 @@ def short_path(path):
 
 def animations_allowed():
     if not WINDOWS:
-        return True
+        return _desktop_animations()
     on = ctypes.c_int(1)
     try:
         ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(on), 0)  # SPI_GETCLIENTAREAANIMATION
     except (AttributeError, OSError):
         pass
     return bool(on.value)
+
+
+# The desktop's animation setting, read through the portal on a thread so a slow portal never holds up a window.
+# The first time it waits a moment for the answer. Wherever the desktop doesn't say, animations are on
+_animations = {"on": True, "asked": None}
+ANIMATIONS_RECHECK = 30
+FIRST_ANSWER_WAIT = 0.5
+
+
+def _desktop_animations():
+    now = time.monotonic()
+    first = _animations["asked"] is None
+    if first or now - _animations["asked"] > ANIMATIONS_RECHECK:
+        _animations["asked"] = now
+        reader = threading.Thread(target=_read_desktop_animations, name="animations", daemon=True)
+        reader.start()
+        if first:
+            reader.join(FIRST_ANSWER_WAIT)
+    return _animations["on"]
+
+
+def _read_desktop_animations():
+    try:
+        from . import dbus
+        bus = dbus.portal()
+    except (OSError, ValueError):
+        return
+    # GNOME and desktops that follow its settings, then KDE, where a duration factor of 0 means no animations
+    for namespace, key, means_on in (("org.gnome.desktop.interface", "enable-animations", bool),
+                                     ("org.kde.kdeglobals.KDE", "AnimationDurationFactor", lambda factor: factor > 0)):
+        try:
+            value = bus.call(dbus.PORTAL, dbus.PORTAL_PATH, "org.freedesktop.portal.Settings", "ReadOne", "ss",
+                             (namespace, key), timeout=5)[0]
+            _animations["on"] = bool(means_on(value))
+            return
+        except (OSError, ValueError, TypeError):
+            continue
 
 
 def raise_window(handle):
@@ -292,6 +435,27 @@ def another_copy_running(name):
     return False
 
 
+def window_running(name):
+    """Whether an Androidbox window holds this name, checked without taking it the way another_copy_running does"""
+    if WINDOWS:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.OpenMutexW(0x00100000, False, f"Local\\{name}")
+        if handle:
+            kernel32.CloseHandle(handle)
+        return bool(handle)
+    import fcntl
+    lock = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / f"{name}-{os.getuid()}.lock"
+    if not lock.exists():
+        return False
+    try:
+        with open(lock) as file:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(file, fcntl.LOCK_UN)
+    except OSError:
+        return True
+    return False
+
+
 def show_existing_window(title):
     """Brings another running copy's window to the front when it can't be reached any other way"""
     if WINDOWS:
@@ -308,6 +472,8 @@ def name_process(app, title):
     else:
         # Wayland names the window after this, and the desktop finds the icon by the .desktop file of the same name
         app.setDesktopFileName("dev.wolklaw.Androidbox")
+        # Asks the desktop about animations now, before the first window needs the answer
+        animations_allowed()
 
 
 def show_error_box(title, text):

@@ -1,24 +1,30 @@
 import json
+import os
 import re
 import subprocess
 import time
 
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QPixmap
+from shiboken6 import isValid
 from PySide6.QtWidgets import (QAbstractSpinBox, QComboBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
                                QKeySequenceEdit, QLabel, QLineEdit, QMenu, QPlainTextEdit, QScrollArea, QSizePolicy,
                                QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
-from .. import VERSION, claude, diagnostics, gamelist, installer, instances, keymap, macros, native, paths, profiles, system, vision
+from .. import VERSION, claude, diagnostics, gamelist, helper, installer, instances, keymap, macros, native, paths, profiles, system, vision
 from .controller import plural, volume_text
 from .inspector import Inspector
 from .phone import PhoneView
-from . import theme
+from .tasks import background
+from . import remote, theme
 from .theme import COLORS, ICONS
 from .tools import ToolRail
 from .widgets import (Modal, Toggle, avatar, button, card, column, confirm, divider, glyph_css, label, recolor,
                       row, styled)
 
+MODIFIER_KEY = "Win" if native.WINDOWS else "Super"
+LINUX_SHORTCUTS = "" if native.WINDOWS else (
+    " 桌面可能会先请你允许 在没有快捷键监听接口的桌面上 需要把你加入 input 组")
 STATES = {"on": "运行中", "booting": "正在启动…", "stopping": "正在关机…", "crashed": "意外停止"}
 
 
@@ -152,8 +158,18 @@ def pair(title, text):
     return line
 
 
+class ScrollSafeComboBox(QComboBox):
+    """Ignores the mouse wheel unless its list is open, so scrolling a settings page doesn't change it."""
+
+    def wheelEvent(self, event):
+        if self.view().isVisible():
+            super().wheelEvent(event)
+        else:
+            event.ignore()  # passes it on to the page, which scrolls instead
+
+
 def choice(options, current):
-    combo = QComboBox()
+    combo = ScrollSafeComboBox()
     for text, value in options:
         combo.addItem(text, value)
     combo.setCurrentIndex(max(0, combo.findData(current)))
@@ -243,6 +259,11 @@ class StateView(QWidget):
             title, text = "正在启动 Android…", "需要几秒钟 第一次启动最多要一分钟"
         elif state == "stopping":
             title, text = "正在关机…", "Android 正在保存状态 下次能快速恢复"
+        elif state == "crashed" and controller.boot_failed:
+            title, text = "Android 没能完成启动", ("几分钟后它还在启动 所以 Androidbox 把它停止了 请保存诊断信息并附在 GitHub 的 issue 里 方便排查")
+            reason = self.crash_reason(controller.instance)
+            if reason:
+                text = f"{reason[0]}. {reason[1]}"
         elif state == "crashed":
             title, text = "Android 意外停止了", "日志里可能有原因 重新启动通常就好了"
             reason = self.crash_reason(controller.instance)
@@ -416,8 +437,11 @@ class ControlsPage(Page):
                       *[label(f"•  {tip}", "Muted") for tip in tips], spacing=6))
 
     def clear_controls(self, package):
-        keymap.save(package, [])
-        self.host.controls_changed()
+        def clear():
+            keymap.save(package, [])
+            self.host.controls_changed()
+
+        confirm(self.host.dialog_parent(), "清除游戏键位吗", f"这会删除为 {package} 放置的所有键位 如果以后可能还要用 请先导出", "清空", clear, danger=True)
 
 
 class MacrosPage(Page):
@@ -462,6 +486,15 @@ class MacrosPage(Page):
             actions = [button("停止", controller.stop_macro, kind="danger")]
         else:
             actions = [button("播放", lambda: self.play(controller, macro))]
+        group = controller.instance.group
+        if group and len(self.host.in_group(group)) > 1:
+            others = [c for c in self.host.in_group(group) if c is not controller and c.playing == name]
+            if others:
+                actions.append(button(f"在 {group} 上停止", lambda: self.host.stop_macro_on_group(group, name),
+                                      kind="danger"))
+            else:
+                actions.append(button(f"在 {group} 上播放", lambda: self.host.play_macro_on_group(group, macro),
+                                      kind="secondary"))
         actions.append(button("编辑步骤", lambda: MacroEditor(self.host.dialog_parent(), controller, name).open(),
                               kind="secondary"))
         actions.append(button("删除", lambda: self.delete(controller, name), kind="secondary"))
@@ -484,7 +517,7 @@ class MacrosPage(Page):
         how = row(label("速度", "Small"), speed, label("重复", "Small"), repeat, label("间隔", "Small"),
                   wait, None, spacing=10)
         keys = row(label("快捷键", "Small"), hotkey, label("在任何程序中生效", "Small"), anywhere, None, spacing=10)
-        hint = label("在画面上按快捷键即可播放或停止 要在任何程序里都能用 请打开 在任何程序中生效 并让快捷键包含 Ctrl Alt Shift 或 Win 比如 Ctrl+1", "Small", wrap=True)
+        hint = label(f"在画面上按快捷键即可播放或停止 要在任何程序里都能用 请打开 在任何程序中生效 并让快捷键包含 Ctrl Alt Shift 或 {MODIFIER_KEY} 比如 Ctrl+1", "Small", wrap=True)
         return column(row(column(title, stats, spacing=4), None, *actions), how, keys, hint, spacing=8)
 
     def set_hotkey(self, controller, name, text):
@@ -500,8 +533,11 @@ class MacrosPage(Page):
         self.host.show_page("screen")
 
     def delete(self, controller, name):
-        macros.delete(name)
-        controller.macros_changed.emit()
+        def delete():
+            macros.delete(name)
+            controller.macros_changed.emit()
+
+        confirm(self.host.dialog_parent(), f"删除 {name}", "这个宏和它的步骤会被删除 此操作无法撤销", "Delete", delete, danger=True)
 
 
 TIPS = [
@@ -524,6 +560,11 @@ class SettingsPage(Page):
         super().__init__()
         self.host = host
         self.sections = []
+        # The page is rebuilt whenever anything changes, such as muting or the instance starting. What was typed
+        # in the search box and how far down the page was stay put, until another instance's settings are shown
+        self.query = ""
+        self.shown_for = None
+        self.box = None
 
     def add_finder(self):
         # A search box that narrows the settings as you type, and a chip per section that jumps to it
@@ -533,7 +574,7 @@ class SettingsPage(Page):
             heading = frame.findChild(QLabel, "Section") if frame and frame.objectName() == "Card" else None
             if heading:
                 self.sections.append((heading.text(), frame))
-        box = QLineEdit()
+        box = QLineEdit(self.query)
         box.setPlaceholderText("搜索设置")
         box.setClearButtonEnabled(True)
         box.textChanged.connect(self.filter)
@@ -544,14 +585,17 @@ class SettingsPage(Page):
         self.body.insertWidget(2, self.chips)
 
     def search(self, text):
-        self.box.setText(text)
-        self.verticalScrollBar().setValue(0)
+        if self.box is not None:
+            self.box.setText(text)
+        # Queued after refresh's own scroll restore, so a search always starts at the top
+        QTimer.singleShot(0, lambda: self.verticalScrollBar().setValue(0))
 
     def titles(self):
         return [widget.property("title") for _, frame in self.sections
                 for widget in frame.findChildren(QWidget) if widget.property("title")]
 
     def filter(self, text):
+        self.query = text
         words = text.lower().split()
         for name, frame in self.sections:
             lines = [widget for widget in frame.findChildren(QWidget) if widget.property("search")]
@@ -567,6 +611,43 @@ class SettingsPage(Page):
             frame.setVisible(not words or shown > 0 or (not lines and all(word in title for word in words)))
 
     def refresh(self, controller):
+        instance = controller.instance
+        same = self.shown_for == instance.id
+        scrolled = self.verticalScrollBar().value() if same else 0
+        typing = same and self.box is not None and self.box.hasFocus()
+        if not same:
+            self.query = ""
+        self.shown_for = instance.id
+        self.box = None
+        self.build(controller)
+        if self.box is not None and self.query:
+            self.filter(self.query)
+            if typing:
+                self.box.setFocus()
+        # After the rebuilt page has its new height, or the scroll bar can't go back down that far yet
+        QTimer.singleShot(0, lambda: self.verticalScrollBar().setValue(scrolled))
+
+    def camera_choice(self, controller, field):
+        name = getattr(controller.instance, field)
+        combo = choice([("自动", ""), *([(name, name)] if name else [])], name)
+        combo.currentIndexChanged.connect(lambda: self.host.set_hardware(controller, **{field: combo.currentData()}))
+        return combo
+
+    def fill_cameras(self, instance, front, back, found):
+        for combo, name in ((front, instance.front_camera), (back, instance.back_camera)):
+            if not isValid(combo):
+                continue
+            combo.blockSignals(True)
+            combo.clear()
+            combo.addItem("自动", "")
+            for camera in found:
+                combo.addItem(camera, camera)
+            if name and name not in found:
+                combo.addItem(f"{name}  ·  未找到", name)
+            combo.setCurrentIndex(max(0, combo.findData(name)))
+            combo.blockSignals(False)
+
+    def build(self, controller):
         self.clear()
         host = self.host
         instance = controller.instance
@@ -576,6 +657,9 @@ class SettingsPage(Page):
         name.setMaxLength(32)
         name.editingFinished.connect(lambda: host.rename(controller, name.text()))
         self.add(card(label("名称", "Section"), name))
+        if instance.real:
+            self.phone_settings(controller)
+            return
 
         cores = choice([(f"{count} 核", count) for count in system.core_options(instance.cores)], instance.cores)
         memory = choice([(f"{size // 1024} GB" if size % 1024 == 0 else f"{size / 1024:.1f} GB", size)
@@ -588,6 +672,10 @@ class SettingsPage(Page):
         rate = choice([(f"{fps} FPS", fps) for fps in instances.FRAME_RATES], instance.fps)
         graphics = choice([(name, key) for key, name in instances.GPU_MODES.items()], instance.gpu_mode)
         disk = choice([(f"{size} GB", size) for size in sorted({*instances.DISK_SIZES, instance.disk})], instance.disk)
+        limits = sorted({*instances.CPU_LIMITS, instance.cpu_limit} - {0})
+        limit = choice([("不限时", 0), *((f"这台电脑的 {percent}%", percent) for percent in limits)],
+                       instance.cpu_limit)
+        limit.currentIndexChanged.connect(lambda: controller.set_cpu_limit(limit.currentData()))
         cores.currentIndexChanged.connect(lambda: host.set_hardware(controller, cores=cores.currentData()))
         memory.currentIndexChanged.connect(lambda: host.set_hardware(controller, ram=memory.currentData()))
         display.currentIndexChanged.connect(lambda: host.pick_display(controller, display.currentData()))
@@ -602,6 +690,7 @@ class SettingsPage(Page):
             instance, host.instances, system.host_memory(), system.free_gigabytes(instance.folder))]
         self.add(card(label("性能", "Section"), *notes,
                       setting("处理器", "核心越多 大型游戏越流畅", cores), divider(),
+                      setting("处理器上限", "这个实例最多可以用掉多少电脑处理器 这样几个实例一起运行时也能给其他程序留出余量 立即生效", limit), divider(),
                       setting("内存", "4 GB 适合大多数应用和游戏", memory), divider(),
                       setting("显示", "平板为横屏 大多数游戏更适合", display), divider(),
                       setting("帧率", "在支持的游戏里越高越流畅 但更耗电",
@@ -615,8 +704,15 @@ class SettingsPage(Page):
         muted.toggled.connect(controller.set_muted)
         autostart = Toggle(instance.autostart)
         autostart.toggled.connect(controller.set_autostart)
+        quick_boot = Toggle(instance.quick_boot)
+        quick_boot.toggled.connect(controller.set_quick_boot)
         webcam = Toggle(instance.camera)
         webcam.toggled.connect(lambda on: host.set_hardware(controller, camera=on))
+        front, back = (self.camera_choice(controller, side) for side in ("front_camera", "back_camera"))
+        for combo in (front, back):
+            combo.setEnabled(instance.camera)
+            webcam.toggled.connect(combo.setEnabled)
+        host.run(instances.camera_names, lambda found: self.fill_cameras(instance, front, back, found))
         ads = Toggle(instance.block_ads)
         ads.toggled.connect(controller.set_block_ads)
         browser = button("设置", lambda: host.set_up_browser(controller), kind="secondary")
@@ -626,6 +722,10 @@ class SettingsPage(Page):
         proxy.editingFinished.connect(lambda: host.set_hardware(controller, proxy=proxy.text().strip()))
         proxy_test = button("测试", lambda: host.test_proxy(proxy.text().strip()), kind="secondary")
         proxy_box = row(proxy, proxy_test)
+        phone = QLineEdit(instance.phone_number)
+        phone.setPlaceholderText("+351 123 456 789")
+        phone.setMaximumWidth(260)
+        phone.editingFinished.connect(lambda: host.set_hardware(controller, phone_number=phone.text().strip()))
         network = choice([(label_, key) for key, (label_, _, _) in instances.NETWORK_PROFILES.items()],
                          instance.network)
         network.currentIndexChanged.connect(lambda: controller.set_network(network.currentData()))
@@ -635,15 +735,22 @@ class SettingsPage(Page):
                               if controller.on and controller.volume else
                               "静音这个实例的媒体和通知声音 让后台的游戏保持安静", muted), divider(),
                       setting("随 Androidbox 启动", f"Androidbox 打开时就启动这个实例 包括由 {system.SIGN_IN_NAME} 启动时", autostart), divider(),
+                      setting("快速启动", "Android 停止时保存当前状态 下次从那里继续 几秒就能启动 关闭后每次都是完整开机 关闭时也不保存 启动慢一些 但不会累积上次留下的东西 下次启动 Android 时生效",
+                              quick_boot), divider(),
                       setting("摄像头", "让 Android 应用使用电脑的摄像头 下次启动 Android 时生效", webcam), divider(),
+                      setting("前置摄像头", "Android 的前置摄像头用电脑上的哪个摄像头", front), divider(),
+                      setting("后置摄像头", "大多数应用打开的是这个 如果选中的摄像头没有画面 比如还没开启虚拟摄像头的 OBS Android 会显示测试画面或纯灰色 不会换成别的摄像头", back), divider(),
                       setting("拦截广告", "拦截应用和游戏里的广告网络 和内容来自同一服务器的广告(比如 YouTube 的)无法去除", ads),
                       divider(),
                       setting("无广告浏览器", "安装 Firefox 和 uBlock Origin 在所有网站(包括 YouTube)上拦截广告", browser), divider(),
                       setting("网络代理", "让这个实例的全部流量走代理 HTTP 填 主机:端口 或 用户名:密码@主机:端口 SOCKS5 填 socks5://用户名:密码@主机:端口 适合给每个实例分配不同的 IP 留空表示不使用 下次启动 Android 时生效",
                               proxy_box), divider(),
+                      setting("电话号码", "这个实例的 SIM 卡报告的号码 给需要真实号码的应用用 只填数字 可以带 + SIM 卡的国家和运营商跟随号码的国家代码 仅限 Androidbox 认识的国家 +1 保留美国的 留空则用模拟器自带的号码 下次启动 Android 时生效",
+                              phone), divider(),
                       setting("网络状况", "把这个实例的网速限制到手机网络的水平 看看应用或游戏表现如何 立即生效",
                               network)))
 
+        self.add(self.helper_card(controller))
         keep = QLineEdit(instance.keep_running)
         keep.setPlaceholderText("com.example.game")
         keep.setMaximumWidth(260)
@@ -655,7 +762,14 @@ class SettingsPage(Page):
             field.setMaximumWidth(120)
             field.editingFinished.connect(lambda key=key, field=field: host.set_time(controller, key, field.text()))
             times[key] = field
+        group = QLineEdit(instance.group)
+        group.setPlaceholderText("Farm")
+        group.setMaxLength(32)
+        group.setMaximumWidth(200)
+        group.editingFinished.connect(lambda: host.set_group(controller, group.text()))
         self.add(card(label("自动化", "Section"),
+                      setting("分组", "同一分组的实例一起启动和停止 可以在 全部实例 里操作 也可以用 androidbox start --group 留空表示不分组", group),
+                      divider(),
                       setting("保持游戏运行", "游戏关闭或闪退时自动重新打开 适合挂机和刷资源的游戏 填它的包名(在 应用 页能看到) 留空表示关闭", keep), divider(),
                       setting("每天定时启动", "Androidbox 在这个时间启动实例 24 小时制 比如 08:30 Androidbox 需要开着 最小化到托盘也行 留空表示不启动", times["start_at"]), divider(),
                       setting("每天定时停止", "在这个时间关闭实例 留空表示不关闭",
@@ -681,7 +795,10 @@ class SettingsPage(Page):
 
         redownload = button("重新下载", lambda: host.redownload_image(controller), kind="secondary")
         diagnose = button("保存…", lambda: host.collect_diagnostics(controller), kind="secondary")
+        reboot = button("重启", controller.restart, kind="secondary")
+        reboot.setEnabled(controller.state == "on")
         self.add(card(label("故障排查", "Section"),
+                      setting("重启 Android", "完整重启 就像手机关机再开机 会跳过快速启动 所以 Android 从头干净启动 而不是接着上次的状态 需要 Android 正在运行", reboot), divider(),
                       setting("诊断信息", "把 Android 日志 这个实例的设置以及一份问题摘要(比如 ARM 转译器崩溃)打包成一个 zip 方便附在 bug 报告里", diagnose), divider(),
                       setting(f"{instance.android} image", "从 Google 重新下载这个实例的 Android 系统镜像 Android 提示未通过 Play 保护机制认证 或者看起来坏了时值得一试",
                               redownload)))
@@ -692,6 +809,100 @@ class SettingsPage(Page):
         self.add(card(label("危险操作", "Section"),
                       setting("恢复出厂设置", "清除所有应用和数据 像一台新手机", reset), divider(),
                       setting("删除实例", "移除这个实例及其中的一切", delete)))
+        self.add_finder()
+
+
+    def helper_card(self, controller):
+        """The optional helper app: typing text Android's shell can't, and Android's notifications on this PC"""
+        host = self.host
+        instance = controller.instance
+        intro = ("一个小应用 让 Androidbox 能输入波斯文 表情符号和其他非拉丁文字 并在这台电脑上显示这个实例的 Android 通知 它不能联网")
+        if not helper.supported(instance.api):
+            return card(label("Androidbox 助手", "Section"),
+                        label(f"{intro} 它需要 Android 4.3 或更新版本 所以 {instance.android} 不提供",
+                              "Muted", wrap=True))
+        installed = controller.helper_installed
+        if not controller.on:
+            status = "启动 Android 后才能安装或移除助手"
+        elif installed is None:
+            status = "正在检查…"
+        else:
+            status = "已安装" if installed else "未安装"
+        shown = label(status, "Muted")
+        action = button("移除" if installed else "安装", lambda: None, kind="secondary")
+        action.setEnabled(controller.on and installed is not None)
+        notify = Toggle(bool(instance.helper_notifications) and bool(installed))
+        notify.setEnabled(controller.on and bool(installed))
+
+        def finished(ok, message):
+            if message:
+                host.toast(message, "good" if ok else "bad")
+            host.update_tray()
+            self.refresh(controller)
+
+        def installing(ok, message):
+            finished(ok, message or ("Androidbox 助手已安装" if ok else "助手没有装上"))
+
+        def removed(ok):
+            finished(ok, "Androidbox 助手已移除" if ok else "助手无法移除")
+
+        def toggled(on):
+            def done(ok, message):
+                if not ok:
+                    notify.blockSignals(True)
+                    notify.setChecked(False)
+                    notify.blockSignals(False)
+                finished(ok, message)
+            controller.set_helper_notifications(on, done)
+
+        def pressed():
+            action.setEnabled(False)
+            shown.setText("正在处理…")
+            if installed:
+                controller.remove_helper(removed)
+            else:
+                controller.install_helper(installing)
+
+        action.clicked.connect(pressed)
+        notify.toggled.connect(toggled)
+        return card(label("Androidbox 助手", "Section"), label(intro, "Muted", wrap=True), divider(),
+                    setting("助手应用", "在这个实例上安装或移除助手",
+                            row(shown, action, spacing=10)), divider(),
+                    setting("在这台电脑上显示 Android 通知", "这个实例开着时 Android 自己的通知会显示为桌面通知 静音和常驻通知会被跳过", notify))
+
+    def phone_settings(self, controller):
+        # A real phone keeps its own hardware, network, storage and system settings, so only what Androidbox
+        # adds on top of it is here
+        host = self.host
+        instance = controller.instance
+        autostart = Toggle(instance.autostart)
+        autostart.toggled.connect(controller.set_autostart)
+        wireless = ":" in instance.device
+        self.add(card(label("你的手机", "Section"),
+                      label(f"通过 {'Wi-Fi' if wireless else 'USB'} 连接 设备名 {instance.device} 屏幕是 {instance.width}×{instance.height} 启动这个实例就会在这里显示手机 停止只是不再显示 手机仍然开着", "Muted", wrap=True),
+                      divider(),
+                      setting("随 Androidbox 启动", "Androidbox 打开时就显示这台手机 前提是已经连接", autostart)))
+        separate = Toggle(instance.separate_screen)
+        separate.toggled.connect(controller.set_separate_screen)
+        self.add(card(label("独立屏幕", "Section"),
+                      setting("在独立屏幕上运行游戏", "Androidbox 把游戏放在它自己的第二块屏幕上显示 这样玩的时候手机还能干别的 打开这个开关时正在前台的应用会移过去 其他应用从底部的任务栏打开 两边都会有声音",
+                              separate), divider(),
+                      label("截图 录屏和键位会跟随独立屏幕 Claude Code 的 Androidbox 工具看到的仍然是手机自己的屏幕", "Muted", wrap=True)))
+        self.add(self.helper_card(controller))
+        keep = QLineEdit(instance.keep_running)
+        keep.setPlaceholderText("com.example.game")
+        keep.setMaximumWidth(260)
+        keep.editingFinished.connect(lambda: host.set_automation(controller, keep_running=keep.text().strip()))
+        self.add(card(label("自动化", "Section"),
+                      setting("保持游戏运行", "游戏关闭或闪退时自动在手机上重新打开 填它的包名(在 应用 页能看到) 留空表示关闭", keep)))
+        diagnose = button("保存…", lambda: host.collect_diagnostics(controller), kind="secondary")
+        self.add(card(label("故障排查", "Section"),
+                      label("如果画面一直是黑的 请解锁手机 并确认它仍然允许这台电脑进行 USB 调试",
+                            "Muted", wrap=True), divider(),
+                      setting("诊断信息", "把手机的日志和一份简要说明保存成一个 zip 提交问题时可以附上", diagnose)))
+        delete = button("移除手机", lambda: host.delete_instance(controller), kind="danger")
+        self.add(card(label("移除", "Section"),
+                      setting("移除这台手机", "从 Androidbox 的列表里去掉 手机上的任何东西都不会动", delete)))
         self.add_finder()
 
 
@@ -717,9 +928,18 @@ class InstancesPage(Page):
                 # The card was rebuilt while this one was waiting to be updated
                 continue
 
+    def cards(self):
+        """Everything the cards and their buttons are made from that a controller can change"""
+        return tuple((controller.state, repr(controller.instance)) for controller in self.host.controllers.values())
+
+    def catch_up(self):
+        if self.cards() != self.shown:
+            self.refresh()
+
     def refresh(self):
         self.clear()
         host = self.host
+        self.shown = self.cards()
         self.intro("实例", "同时运行多个 Android 每个都有自己的应用 账号和设置")
         running = any(c.state not in ("off", "crashed") for c in host.controllers.values())
         stop_all = button("全部停止", host.stop_all, kind="secondary")
@@ -728,9 +948,20 @@ class InstancesPage(Page):
         start_all.setEnabled(any(c.state in ("off", "crashed") for c in host.controllers.values()))
         tile = button("并排显示", host.arrange, kind="secondary")
         tile.setEnabled(any(c.on for c in host.controllers.values()))
+        groups = []
+        if host.groups():
+            groups = [button("分组", kind="secondary")]
+            menu = QMenu(groups[0])
+            for number, group in enumerate(host.groups()):
+                if number:
+                    menu.addSeparator()
+                menu.addAction(f"启动 {group}", lambda g=group: host.start_group(g))
+                menu.addAction(f"停止 {group}", lambda g=group: host.stop_group(g))
+            groups[0].setMenu(menu)
         self.add(row(button("新建实例", host.new_instance, kind="secondary" if host.controllers else None),
+                     button("连接你的手机", host.connect_phone, kind="secondary"),
                      button("恢复备份", host.restore_backup, kind="secondary"), tile, start_all, stop_all,
-                     None))
+                     *groups, None))
         tiles = []
         self.live = []
         for controller in host.controllers.values():
@@ -746,8 +977,11 @@ class InstancesPage(Page):
             words = column(label(instance.name, "Subheading"),
                            label(f"<span style='color:{color}'>●</span>  {STATES.get(controller.state, '已关闭')}",
                                  "Muted"),
-                           label(f"{instance.android}  ·  {instances.display_name(instance.resolution)}", "Small"),
-                           label(f"{instance.cores} 核  ·  {instance.ram // 1024} GB  ·  {instance.fps} FPS",
+                           label(f"{instance.android}  ·  {instance.width}×{instance.height}" if instance.real
+                                 else f"{instance.android}  ·  {instances.display_name(instance.resolution)}", "Small"),
+                           label(f"通过 {'Wi-Fi' if ':' in instance.device else 'USB'} 连接  ·  {instance.device}"
+                                 if instance.real else
+                                 f"{instance.cores} 核  ·  {instance.ram // 1024} GB  ·  {instance.fps} FPS",
                                  "Small"), stats, spacing=2)
             if controller.state in ("off", "crashed"):
                 power = button("启动", controller.start)
@@ -797,7 +1031,10 @@ class InstancesPage(Page):
         automatic.toggled.connect(lambda on: host.set_pref("auto_update", on))
         check_now = button("立即检查", host.check_now, kind="secondary")
         shared_list = Toggle(host.prefs["game_list"])
-        shared_list.toggled.connect(lambda on: host.set_pref("game_list", on))
+        drafts = Toggle(host.prefs["game_list_drafts"])
+        drafts.setEnabled(host.prefs["game_list"])
+        shared_list.toggled.connect(lambda on: (host.set_pref("game_list", on), drafts.setEnabled(on)))
+        drafts.toggled.connect(lambda on: host.set_pref("game_list_drafts", on))
         access = Toggle(host.prefs["claude_access"])
         access.toggled.connect(lambda on: host.set_pref("claude_access", on))
         self.add(card(label("全局", "Section"),
@@ -808,14 +1045,19 @@ class InstancesPage(Page):
                       setting("紧凑工具栏", "让画面下方那排工具按钮变小",
                               compact), divider(),
                       setting("主题", "默认是 经典 故障风 与 wolklaw.dev 一致 靛蓝 薄荷绿 直角 还有时不时撕裂一下的洋红和青色分离效果 立即生效", look), divider(),
-                      setting("检查更新", f"当前是 Androidbox {VERSION}(汉化版) Androidbox 启动时以及运行期间每隔几小时会去 GitHub 检查是否有新版本 " + ("" if native.WINDOWS else
-                                                   "它只会提示你 在 SparkOS 上 新版本随系统更新一起推送"), updates), divider(),
+                      setting("检查更新", f"当前是 Androidbox {VERSION}(汉化版) Androidbox 启动时以及运行期间每隔几小时会去 GitHub 检查是否有新版本 " + ("" if system.can_update() else
+                                                   " 这里只是提示 这个副本不能自己替换自己 在 SparkOS 上 新版本随系统更新一起到来"),
+                              updates), divider(),
                       setting("自动下载更新", "在后台下载新版本并用 GitHub 的校验值核对 安装前 Androidbox 会先问你要不要重启 不会自己重启 " + ("" if system.can_update() else
-                                                                "只有安装版才能这样做"),
+                                                                ("只有安装版才能这样做" if native.WINDOWS else
+                                                                 " 只有用 install.sh 安装 且不在只读系统文件夹里的副本才能这样做")),
                               automatic), divider(),
                       setting("立即检查更新", "马上去 GitHub 检查", check_now), divider(),
                       setting("游戏列表", "每天从 GitHub 读取一次共享的游戏兼容性列表 显示在 应用 页 并在你第一次打开某个游戏时推荐它的配置 不会上传任何东西", shared_list), divider(),
-                      setting("允许 Claude Code 控制 Android", "让这台电脑上的 Claude Code 在正在运行的实例上点击 输入 截图和安装应用来测试 可以作为 MCP 服务器 也可以通过 Androidbox 文件夹里的辅助脚本", access)))
+                      setting("边玩边起草游戏列表条目", "默认关闭 打开后只在这台电脑上记录你装的每个游戏在前台玩了多久 以及 Android 有没有因为闪退关掉它 一个游戏列表里没有的游戏玩了大约 10 分钟后 Androidbox 会给出填好的条目 让你检查后在 GitHub 上提交 你不提交就什么都不会发送", drafts),
+                      divider(),
+                      setting("允许 Claude Code 控制 Android", "让这台电脑上的 Claude Code 在正在运行的实例上点击 输入 截图和安装应用来测试 可以作为 MCP 服务器 也可以通过 Androidbox 文件夹里的辅助脚本", access), divider(),
+                      setting("远程游玩", "在同一网络里另一台设备的浏览器上显示正在运行的实例 可以点击 按键和打字 暂时没有声音 它用的是普通 HTTP 所以同一网络里拿到链接的任何人都能控制你的实例 用完请关掉", remote.controls(host))))
 
         tray = Toggle(host.prefs["close_to_tray"])
         tray.toggled.connect(lambda on: host.set_pref("close_to_tray", on))
@@ -825,18 +1067,17 @@ class InstancesPage(Page):
         boss.setMaximumSequenceLength(1)
         boss.setClearButtonEnabled(True)
         boss.setFixedWidth(170)
-        boss.setEnabled(native.WINDOWS)
         boss.editingFinished.connect(lambda: host.set_boss_key(boss.keySequence().toString()))
         move = button("移动…", host.move_files, kind="secondary")
         default_storage = host.prefs["default_storage_path"]
         choose_storage = button("选择…", host.choose_default_storage, kind="secondary")
-        default_storage_default = button("默认", host.clear_default_storage, kind="secondary")
+        default_storage_default = button("Default", host.clear_default_storage, kind="secondary")
         self.add(card(label("这台电脑", "Section"),
                       setting("在托盘中保持运行", "关闭窗口时隐藏 Androidbox Android 继续运行 挂机游戏不中断 从托盘图标退出", tray), divider(),
                       setting("开机自启" if native.WINDOWS else "登录时启动",
                               "登录系统时在托盘中打开 Androidbox 并启动设置为 随 Androidbox 启动 的实例", windows), divider(),
-                      setting("老板键", ("一个在任何程序中都生效的快捷键 按下后隐藏所有 Androidbox 窗口并让 Android 静音 再按一次恢复 需要 Ctrl Alt Shift 或 Win 加一个键") if native.WINDOWS else
-                              "仅限 Windows Linux 桌面不允许程序在别的程序占用键盘时监听按键", boss), divider(),
+                      setting("老板键", f"一个在任何程序里都能用的快捷键 它会隐藏所有 Androidbox 窗口并让 Android 静音 再按一次就恢复 需要 Ctrl Alt Shift 或 {MODIFIER_KEY} 加一个键" + LINUX_SHORTCUTS, boss),
+                      divider(),
                       setting("Androidbox 文件存放位置", f"{paths.HOME}\nAndroid 镜像 实例和档案 如果这个磁盘空间不够 可以挪到别的盘", move), divider(),
                       setting("新实例的默认位置",
                               (default_storage or "和 Androidbox 本身同一个文件夹") +
@@ -850,7 +1091,8 @@ class InstancesPage(Page):
         shortcuts = [("F11", "全屏"), ("Ctrl+Shift+S", "截图"), ("Ctrl+Shift+R", "录屏"),
                      ("Ctrl+Shift+K", "开关游戏键位"), ("Ctrl+Shift+E", "编辑游戏键位"),
                      ("Ctrl+Shift+M", "录制宏"), ("Ctrl+Shift+O", "旋转"),
-                     ("Ctrl+Shift+W", "在独立窗口中打开"), ("Esc", "Android 中返回")]
+                     ("Ctrl+Shift+W", "在独立窗口中打开"), ("Ctrl+K", "搜索全部"),
+                     ("Ctrl+I", "显示或隐藏检查器"), ("Esc", "Android 中返回")]
         lines = [row(label(keys, "Subheading"), label(what, "Muted"), None, spacing=16) for keys, what in shortcuts]
         for line in lines:
             line.layout().itemAt(0).widget().setFixedWidth(140)
@@ -934,6 +1176,7 @@ class MacroEditor(Modal):
                          width=700)
         self.controller = controller
         self.name = name
+        self.reading_screen = False
         self.add(row(button("在开头添加智能步骤", lambda: self.add_wait(-1), kind="secondary"), None))
         holder = QWidget()
         self.rows = QVBoxLayout(holder)
@@ -1022,13 +1265,23 @@ class MacroEditor(Modal):
 
     def add_wait(self, after):
         bridge = self.ready()
-        if not bridge:
+        if not bridge or self.reading_screen:
+            return
+        # A phone's screenshot comes over adb, which can take seconds on Wi-Fi: not on the window's thread
+        self.reading_screen = True
+        background(bridge.screenshot, lambda png: self.wait_step(bridge, after, png),
+                   lambda _: self.wait_step(bridge, after, b""))
+
+    def wait_step(self, bridge, after, png):
+        self.reading_screen = False
+        try:
+            if not self.isVisible():
+                return
+        except RuntimeError:
+            # The editor was closed while the screen was on its way
             return
         pixmap = QPixmap()
-        try:
-            pixmap.loadFromData(bridge.screenshot())
-        except Exception:
-            pixmap = QPixmap()
+        pixmap.loadFromData(png)
         if pixmap.isNull():
             self.controller.notify.emit("无法读取画面", "bad")
             return
@@ -1245,15 +1498,109 @@ def app_name(package):
     return re.sub(r"[_-]+", " ", word).strip().title() or package
 
 
+MEMORY_EVERY = 8000
+
+
+def memory_text(kilobytes):
+    megabytes = kilobytes / 1024
+    return f"{megabytes / 1024:.1f} GB" if megabytes >= 1024 else f"{megabytes:.0f} MB"
+
+
+# Rows of the Apps page built before it first shows, and in each turn after that
+FIRST_ROWS, NEXT_ROWS = 12, 8
+
+
+def filter_rows(box, apply):
+    """Runs apply, which shows and hides the rows in box, with one new layout at the end instead of one per row"""
+    box.layout().setEnabled(False)
+    apply()
+    box.layout().setEnabled(True)
+    box.layout().invalidate()
+
+
 class LibraryPage(Page):
     def __init__(self, host):
         super().__init__()
         self.host = host
         self.query = ""
         self.checking_list = False
+        # Memory per running app, asked of Android only while this page is in view. One call covers every app
+        self.used = {}
+        self.used_for = None
+        self.measuring = False
+        self.lines = {}
+        self.shown = None
+        self.drawn = None
+        # Counts builds, so rows still waiting to be added are dropped once the page is built again
+        self.generation = 0
+        self.meter = QTimer(self, interval=MEMORY_EVERY, timeout=self.measure)
+
+    def showEvent(self, event):
+        self.meter.start()
+        self.measure()
+
+    def hideEvent(self, event):
+        self.meter.stop()
+
+    def measure(self):
+        controller = self.host.active()
+        if self.measuring or not controller or not controller.on or not controller.running \
+                or self.host.page != "library" or not self.isVisible():
+            return
+        self.measuring = True
+
+        def done(found):
+            self.measuring = False
+            if self.host.active() is controller:
+                self.used, self.used_for = found, controller
+                self.show_memory(controller)
+
+        self.host.run(controller.emulator.memory, done, lambda _: setattr(self, "measuring", False))
+
+    def show_memory(self, controller):
+        for package, (line, base) in self.lines.items():
+            kilobytes = self.used.get(package) if self.used_for is controller else None
+            running = package in controller.running
+            try:
+                line.setText(f"{base}  ·  {memory_text(kilobytes)}" if running and kilobytes else base)
+            except RuntimeError:
+                pass
+
+    @staticmethod
+    def contents(controller):
+        """What a controller puts on this page, or None while it is still looking, so that is tried again"""
+        if controller.on and controller.apps is None:
+            return None
+        return (controller, controller.on, tuple(controller.apps or ()), frozenset(controller.running),
+                controller.instance.name, getattr(controller.instance, "api", None))
+
+    def catch_up(self, controller):
+        if self.shown is None or self.contents(controller) != self.shown:
+            self.refresh(controller)
+
+    def inputs(self, controller):
+        """Everything the page is made from, to tell whether coming back to it needs it built again"""
+        folder = profiles.keymaps()
+        return (self.contents(controller), self.host.prefs["game_list"], self.host.prefs.get("theme"),
+                id(gamelist.games()), repr(profiles.games()), str(folder),
+                sorted(os.listdir(folder)) if folder.is_dir() else [])
+
+    def visit(self, controller):
+        """For coming to the page: building a long list of apps takes long enough to be felt, so it is kept"""
+        if self.shown is None or self.inputs(controller) != self.drawn:
+            self.refresh(controller)
+        elif controller.on and self.host.prefs["game_list"]:
+            self.check_list(controller)
 
     def refresh(self, controller):
+        # Read before the old rows go: where the page is scrolled to
+        scrolled = self.verticalScrollBar().value()
+        self.generation += 1
+        generation = self.generation
         self.clear()
+        self.lines = {}
+        self.drawn = self.inputs(controller)
+        self.shown = self.contents(controller)
         host = self.host
         self.intro("应用和游戏", f"{controller.instance.name} 上安装的内容 可以打开应用 给游戏单独设置帧率 或在桌面上创建快捷方式")
         if not controller.on:
@@ -1282,10 +1629,12 @@ class LibraryPage(Page):
         stop_all.setVisible(bool(controller.running))
         install = button("安装 APK…", lambda: host.pick_apps(controller), kind="secondary")
         self.add(row(search, None, stop_all, browse, install, refresh))
-        rows = []
         found = []
         # Running apps first, then by name
-        for package in sorted(controller.apps, key=lambda p: (p not in controller.running, app_name(p).lower())):
+        order = sorted(controller.apps, key=lambda p: (p not in controller.running, app_name(p).lower()))
+        total = len(order)
+
+        def make(package):
             name = app_name(package)
             own = profiles.game(package).get("fps", 0)
             rates = [("帧率 与实例相同", 0), *[(f"{fps} FPS", fps) for fps in GAME_FRAME_RATES]]
@@ -1297,7 +1646,10 @@ class LibraryPage(Page):
             setup = "  ·  已设置键位" if keymap.profile(package).exists() else ""
             listed = gamelist.entry(package) if use_list else None
             name = listed["name"] if listed else name
-            lines = [label(name, "Subheading"), label(package + setup + ("  ·  运行中" if alive else ""), "Small")]
+            base = package + setup + ("  ·  运行中" if alive else "")
+            detail = label(base, "Small")
+            self.lines[package] = (detail, base)
+            lines = [label(name, "Subheading"), detail]
             if listed:
                 lines.append(self.list_line(controller, listed))
             words = column(*lines, spacing=2)
@@ -1310,7 +1662,7 @@ class LibraryPage(Page):
                 ("创建桌面快捷方式", lambda p=package: host.shortcut_for(controller, p)),
                 (None, None),
                 *from_list, *notes,
-                *([("分享到游戏列表…", lambda p=package, n=name: host.share_to_game_list(controller, p, n)),
+                *([("分享到游戏列表…", lambda p=package, n=name: host.share_to_game_list(controller.instance.api, p, n)),
                    (None, None)] if use_list else []),
                 ("清除数据", lambda p=package: host.clear_app_data(controller, p)),
                 ("卸载", lambda p=package: host.uninstall_app(controller, p)),
@@ -1319,27 +1671,48 @@ class LibraryPage(Page):
                 if alive else []
             line = row(avatar(instances.initials(name), "raised"), words, None, rate, *actions,
                        button("打开", lambda _=False, p=package: self.open_app(controller, p)), more, spacing=10)
-            rows.append(line)
             found.append((f"{name} {package}".lower(), line))
+            return line
 
-        if rows:
+        if order:
             heading = label("", "Section")
             nothing = label("没有匹配的应用", "Muted")
+
+            # A page that was scrolled down is built whole, or it would jump back up while the rows arrive
+            first = total if scrolled else min(total, FIRST_ROWS)
+            box = card(heading, nothing, *[make(package) for package in order[:first]], spacing=12)
 
             def narrow(text):
                 self.query = text
                 words = text.lower().split()
                 shown = 0
-                for haystack, line in found:
-                    match = all(word in haystack for word in words)
-                    line.setVisible(match)
-                    shown += match
-                heading.setText(f"已安装 · {len(rows)}" if shown == len(rows) else f"已安装 · {len(rows)} 个中的 {shown} 个")
-                nothing.setVisible(not shown)
+
+                def apply():
+                    nonlocal shown
+                    for haystack, line in found:
+                        match = all(word in haystack for word in words)
+                        line.setVisible(match)
+                        shown += match
+                    nothing.setVisible(not shown and len(found) == total)
+
+                filter_rows(box, apply)
+                heading.setText(f"已安装 · {total}" if not words or shown == total
+                                else f"已安装 · {total} 个中的 {shown} 个")
+
+            def add_more(start):
+                if generation != self.generation or start >= total:
+                    return
+                for package in order[start:start + NEXT_ROWS]:
+                    box.layout().addWidget(make(package))
+                narrow(self.query)
+                self.show_memory(controller)
+                QTimer.singleShot(0, lambda: add_more(start + NEXT_ROWS))
 
             search.textChanged.connect(narrow)
             narrow(self.query)
-            self.add(card(heading, nothing, *rows, spacing=12))
+            self.add(box)
+            self.show_memory(controller)
+            QTimer.singleShot(0, lambda: add_more(first))
         else:
             self.add(card(label("还没有安装任何东西 可以从 Google Play 获取应用 或者把 APK 文件拖到画面上",
                                 "Muted", wrap=True)))
@@ -1348,8 +1721,11 @@ class LibraryPage(Page):
         line = label(f"游戏列表 {gamelist.summary(listed, controller.instance.api)}", "Small")
         tone = {"yes": "green", "partly": "yellow", "no": "red"}[listed["works"]]
         styled(line, lambda widget: widget.setStyleSheet(f"color: {COLORS[tone]};"))
-        if listed.get("notes"):
-            line.setToolTip(listed["notes"])
+        tip = [listed["notes"]] if listed.get("notes") else []
+        if listed.get("instance"):
+            tip.append(f"建议的实例 {gamelist.instance_summary(listed)} 可以在 游戏列表 页创建")
+        if tip:
+            line.setToolTip("\n\n".join(tip))
         return line
 
     def show_notes(self, listed):
@@ -1438,6 +1814,7 @@ class GameListPage(Page):
             self.add(card(label("暂时没有内容 第一次打开时会从 GitHub 下载列表 并保存下来供离线时使用", "Muted", wrap=True)))
             return
 
+        self.drafts()
         installed = set(controller.apps or []) if controller and controller.on else set()
         if controller and controller.on and controller.apps is None:
             host.run(controller.emulator.apps, lambda found: self.apps_loaded(controller, found), lambda _: None)
@@ -1471,10 +1848,45 @@ class GameListPage(Page):
             heading.setText(f"游戏 · {len(rows)}" if shown == len(rows) else f"游戏 · {len(rows)} 个中的 {shown} 个")
             nothing.setVisible(not shown)
 
-        search.textChanged.connect(narrow)
-        only.currentIndexChanged.connect(narrow)
-        narrow()
-        self.add(card(heading, nothing, *[line for _, _, line in rows], spacing=14))
+        # The rows go into the card before they are filtered: showing one with no parent makes a window of it
+        box = card(heading, nothing, *[line for _, _, line in rows], spacing=14)
+
+        def filtered(*_):
+            filter_rows(box, narrow)
+
+        search.textChanged.connect(filtered)
+        only.currentIndexChanged.connect(filtered)
+        filtered()
+        self.add(box)
+
+    def drafts(self):
+        # Games you played enough for an entry, while drafting is on, until you send, save or dismiss each one
+        if not self.host.prefs["game_list_drafts"]:
+            return
+        waiting = gamelist.to_report()
+        if not waiting:
+            return
+        rows = []
+        for record in waiting:
+            package, api = record["package"], record["api"]
+            listed = gamelist.entry(package)
+            name = listed["name"] if listed else app_name(package)
+            crashes = record.get("crashes", 0)
+            seen = f"在 {gamelist.android_name(api)} 上玩了 {gamelist.duration(record.get('seconds', 0))}  ·  " \
+                + ("没有发现闪退" if not crashes else "闪退 1 次" if crashes == 1 else f"闪退 {crashes} 次")
+            words = column(label(name, "Subheading"), label(package, "Small"), label(seen, "Small"), spacing=2)
+            dismiss = button("忽略", lambda _=False, p=package, a=api: self.dismiss_draft(p, a), kind="secondary")
+            draft = button("起草…", lambda _=False, p=package, a=api, n=name, r=record:
+                           self.host.share_to_game_list(a, p, n, r))
+            line = row(avatar(instances.initials(name), "raised"), words, dismiss, draft, spacing=10)
+            line.layout().setStretchFactor(words, 1)
+            rows.append(line)
+        self.add(card(label(f"在这里玩过但不在列表里 · {len(rows)}", "Section"),
+                      label("Androidbox 会根据你玩的时候看到的情况起草一个条目 提交前请检查", "Muted", wrap=True), *rows, spacing=12))
+
+    def dismiss_draft(self, package, api):
+        gamelist.mark(package, api, "done")
+        self.refresh()
 
     def game_row(self, controller, entry, here):
         host = self.host
@@ -1487,8 +1899,13 @@ class GameListPage(Page):
                  label(package + ("  ·  已安装" if here else ""), "Small"), verdict]
         if entry.get("notes"):
             lines.append(label(entry["notes"], "Muted", wrap=True))
+        suggested = gamelist.instance_summary(entry)
+        if suggested:
+            lines.append(label(f"建议的实例 {suggested}", "Small"))
         words = column(*lines, spacing=2)
         actions = []
+        if suggested:
+            actions.append(button("为它新建实例", lambda: host.create_for_game(package), kind="secondary"))
         if entry.get("fps") or entry.get("controls"):
             actions.append(button("使用配置", lambda: host.use_game_setup(controller, package), kind="secondary"))
         if controller and controller.on and here:

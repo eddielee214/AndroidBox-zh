@@ -1,14 +1,15 @@
 import os
 import re
 import time
+import traceback
 from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QStandardPaths, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QPixmap
 
-from .. import emulator, installer, instances, macros, native, paths, profiles, system
-from ..bridge import Bridge
+from .. import emulator, helper, installer, instances, macros, mirror, native, paths, profiles, system
+from . import tasks
 from .tasks import background, on_main_thread
 
 RECORDING_LIMIT = 180
@@ -50,6 +51,7 @@ class Controller(QObject):
     macros_changed = Signal()
     image_missing = Signal()
     notify = Signal(str, str)
+    android_notification = Signal(object)
     # Set by the window while it is hidden in the tray, for every controller at once
     relaxed = False
 
@@ -57,11 +59,18 @@ class Controller(QObject):
         super().__init__()
         self.instance = instance
         self.all_instances = all_instances
-        self.emulator = emulator.Emulator(instance)
+        self.emulator = mirror.RealPhone(instance) if instance.real else emulator.Emulator(instance)
         self.bridge = None
+        self.reattached = 0.0
+        self.phone_failure = None
         self.token = None
         self.phase = "off"
+        # Set when a start never finished and was stopped, so the page says so until the next start
+        self.boot_failed = False
         self.stopping = False
+        # Set while the emulator process is being started on a thread; checks wait, and a stop waits for it
+        self.launching = False
+        self.after_launch = []
         self.epoch = 0
         self.checking = False
         self.ticks = 0
@@ -72,6 +81,8 @@ class Controller(QObject):
         self.video_stamp = ""
         self.player = None
         self.playing = None
+        # Which run of a macro is the current one
+        self.play_number = 0
         self.last_clip = None
         self.skip_clip = True
         self.apps = None
@@ -85,6 +96,11 @@ class Controller(QObject):
         self.thumbing = False
         self.relaunched = 0.0
         self.volume = None
+        # Whether the Androidbox helper is on this instance: None until it has been looked up
+        self.helper_installed = None
+        self.tail = None
+        self.typing = []
+        self.typing_busy = False
         self.timer = QTimer(self, interval=1500, timeout=self.poll)
         self.timer.start()
         self.video_timer = QTimer(self, singleShot=True, timeout=self.video_finished)
@@ -114,7 +130,7 @@ class Controller(QObject):
         self.ticks = 1
 
     def poll(self):
-        if self.checking:
+        if self.checking or self.launching:
             return
         self.checking = True
         self.ticks += 1
@@ -129,9 +145,9 @@ class Controller(QObject):
                 if self.phase == "on" or self.emulator.booted():
                     phase = "on"
                 else:
-                    phase = "stuck" if self.emulator.stuck() else "booting"
+                    phase = "stuck" if self.emulator.stuck() else "hung" if self.emulator.hung() else "booting"
             else:
-                phase = "crashed" if self.emulator.crashed() else "off"
+                phase = "crashed" if self.boot_failed or self.emulator.crashed() else "off"
             package = self.package
             if phase == "on" and wants_package:
                 package = self.emulator.foreground_app() or package
@@ -162,10 +178,17 @@ class Controller(QObject):
     def apply(self, phase, package, token, sample, missing, epoch):
         if epoch != self.epoch or self.stopping:
             return
+        if getattr(self.emulator, "moved", False):
+            self.emulator.moved = False
+            self.save()
         self.measure(sample)
         if phase == "stuck":
             self.notify.emit(f"{self.instance.name} 快速启动卡住了 正在完整重启", "text")
             self.stop(then=lambda: self.start(fresh=True))
+            return
+        if phase == "hung":
+            self.notify.emit(f"{self.instance.name} Android 没能完成启动 所以已将其停止", "bad")
+            self.stop(then=self.give_up_boot)
             return
         ready = phase == "on" and self.phase != "on"
         moved = phase != self.phase
@@ -177,12 +200,15 @@ class Controller(QObject):
         if phase in ("off", "crashed") and self.bridge:
             self.detach()
             moved = True
+        if phase == "on" and self.instance.real and self.bridge and self.bridge.ended:
+            moved = self.phone_stream_ended() or moved
         if package != self.package:
             self.package = package
             self.app_changed.emit()
             self.refresh_frame_rate()
         if moved:
             self.changed.emit()
+        self.sync_notifications()
         if ready:
             self.ready()
         elif missing:
@@ -221,9 +247,46 @@ class Controller(QObject):
         self.notify.emit(f"{self.instance.name} {package} 已停止 正在重新打开", "text")
         background(lambda: self.emulator.launch(package))
 
-    def attach(self, token):
+    def phone_stream_ended(self):
+        # The stream from a real phone stops when its screen locks adb out or scrcpy's server quits. Starting it
+        # again is cheap, but not every check, in case it keeps failing
+        failure = self.bridge.failure
+        now = time.monotonic()
+        if now - self.reattached < 10:
+            return False
+        self.reattached = now
+        # The same reason every ten seconds says nothing new
+        if failure and failure != self.phone_failure:
+            self.notify.emit(f"{self.instance.name}: {failure}", "bad")
+        self.phone_failure = failure
+        self.remirror(self.package)
+        return True
+
+    def remirror(self, bring=None):
+        """Starts a real phone's stream again, moving bring onto its separate screen if it uses one. Ending the old
+        stream sent that app back to the phone's own screen"""
+        token = self.token
+        # A separate screen's recording takes its frames from the bridge: hand it to the next one
+        recorder = None
+        if self.instance.real and self.bridge:
+            recorder, self.bridge.recorder = self.bridge.recorder, None
+        self.detach()
+        self.attach(token, bring)
+        if recorder:
+            self.bridge.recorder = recorder
+
+    def attach(self, token, bring=None):
         self.token = token
-        self.bridge = Bridge(self.instance.grpc_port, token, frames=paths.FRAMES / f"androidbox-{self.instance.id}.frame")
+        if self.instance.real:
+            bring = bring or self.instance.keep_running or None
+            self.bridge = mirror.PhoneBridge(self.instance, log=paths.LOGS / f"{self.instance.id}-mirror.log",
+                                             bring=bring)
+            self.bridge.on_volume = lambda level: on_main_thread(lambda: self.pc_volume_changed(level))
+        else:
+            # gRPC takes a while to load, and isn't needed until an emulator is up
+            from ..bridge import Bridge
+            self.bridge = Bridge(self.instance.grpc_port, token,
+                                 frames=paths.FRAMES / f"androidbox-{self.instance.id}.frame")
         self.skip_clip = True
         self.bridge.watch_clipboard(lambda text: on_main_thread(lambda: self.clip_from_android(text)))
         QGuiApplication.clipboard().dataChanged.connect(self.clip_from_windows)
@@ -231,6 +294,7 @@ class Controller(QObject):
 
     def detach(self):
         self.token = None
+        self.stop_tail()
         if not self.bridge:
             return
         QGuiApplication.clipboard().dataChanged.disconnect(self.clip_from_windows)
@@ -244,7 +308,7 @@ class Controller(QObject):
         self.ready_at = time.monotonic()
         self.applied_fps = None
         self.refresh_frame_rate()
-        if self.instance.api == installer.LEGACY_API:
+        if self.instance.api == installer.LEGACY_API and not self.instance.real:
             # Giving the guest gamepad buttons restarts Android's input, so everything else waits for it
             background(self.emulator.map_gamepad, lambda _: self.finish_ready(), lambda _: self.finish_ready())
         else:
@@ -258,12 +322,15 @@ class Controller(QObject):
             background(lambda: self.emulator.block_ads(True))
         if self.instance.eco:
             background(lambda: self.emulator.set_priority(True))
+        if self.instance.cpu_limit and not self.instance.real:
+            background(lambda: self.emulator.set_cpu_limit(self.instance.cpu_limit))
         if self.instance.network:
             background(lambda: self.emulator.set_network(self.instance.network))
         if self.instance.muted:
             background(lambda: self.apply_mute(True), lambda _: self.refresh_volume())
         else:
             self.refresh_volume()
+        self.look_up_helper()
         files, self.pending = self.pending, []
         if files:
             self.open_files(files)
@@ -271,6 +338,95 @@ class Controller(QObject):
             package, self.pending_launch = self.pending_launch, None
             # The launcher needs a moment after Android reports it has booted
             QTimer.singleShot(3000, lambda: self.on and background(lambda: self.emulator.launch(package)))
+
+    def look_up_helper(self):
+        if not helper.supported(self.instance.api):
+            self.helper_installed = False
+            return
+        def found(installed):
+            self.helper_installed = installed
+            if installed and self.instance.helper_notifications:
+                background(self.emulator.grant_helper_notifications)
+            self.changed.emit()
+        background(self.emulator.helper_installed, found)
+
+    def sync_notifications(self):
+        """Follows Android's notifications while the instance is on and the option is on, and starts the
+        follower again if it died (adb dropping, the phone being unplugged)"""
+        wanted = self.on and self.instance.helper_notifications and helper.supported(self.instance.api)
+        if wanted and not (self.tail and self.tail.alive):
+            self.stop_tail()
+            try:
+                self.tail = self.emulator.notification_tail(
+                    lambda found: on_main_thread(lambda: self.android_notification.emit(found)))
+                self.tail.start()
+            except OSError:
+                self.tail = None
+        elif not wanted:
+            self.stop_tail()
+
+    def stop_tail(self):
+        if self.tail:
+            self.tail.stop()
+            self.tail = None
+
+    def set_helper_notifications(self, enabled, then):
+        """then(ok, message) says whether the option took, so the switch can be put back if it didn't"""
+        if not enabled or not self.on:
+            self.instance.helper_notifications = enabled
+            self.save()
+            self.sync_notifications()
+            then(True, "")
+            return
+
+        def granted(result):
+            ok, message = result
+            self.instance.helper_notifications = ok
+            self.save()
+            self.sync_notifications()
+            then(ok, message)
+        background(self.emulator.grant_helper_notifications, granted, lambda error: then(False, str(error)))
+
+    def install_helper(self, then):
+        def done(result):
+            self.helper_installed = result[0] or self.helper_installed
+            self.changed.emit()
+            then(*result)
+        background(self.emulator.install_helper, done, lambda error: then(False, str(error)))
+
+    def remove_helper(self, then):
+        def done(removed):
+            self.helper_installed = False if removed else self.helper_installed
+            self.instance.helper_notifications = self.instance.helper_notifications and not removed
+            self.save()
+            self.sync_notifications()
+            self.changed.emit()
+            then(removed)
+        background(lambda: self.emulator.remove_helper(), done, lambda error: then(False))
+
+    def can_type_unicode(self):
+        return self.on and bool(self.helper_installed)
+
+    def type_unicode(self, text):
+        """Text typed one piece after another goes in order, and what comes in while one is going is joined into
+        the next, since each switches the phone's keyboard and back"""
+        self.typing.append(text)
+        if not self.typing_busy:
+            self.type_next()
+
+    def type_next(self):
+        text, self.typing = "".join(self.typing), []
+        if not text:
+            return
+        self.typing_busy = True
+
+        def finished(result=(True, "")):
+            self.typing_busy = False
+            if not result[0]:
+                self.notify.emit(result[1], "bad")
+            if self.typing:
+                self.type_next()
+        background(lambda: self.emulator.type_unicode(text), finished, lambda error: finished((False, str(error))))
 
     def refresh_frame_rate(self):
         # A game can have its own frame rate, which applies while it is in front
@@ -291,29 +447,52 @@ class Controller(QObject):
     def start(self, wipe=False, fresh=False):
         if self.state not in ("off", "crashed"):
             return
-        if not installer.runnable(self.instance.api):
+        if not self.instance.real and not installer.runnable(self.instance.api):
             self.image_missing.emit()
             return
         self.epoch += 1
+        self.boot_failed = False
         if self.instance.wipe_next:
             wipe = True
             self.instance.wipe_next = False
             self.save()
-        self.emulator.start(wipe, fresh)
+        before = self.phase
         self.phase = "booting"
+        self.launching = True
+        self.changed.emit()
+
+        def launched(_=None):
+            self.launching = False
+            waiting, self.after_launch = self.after_launch, []
+            for callback in waiting:
+                callback()
+
+        def failed(error):
+            self.phase = before
+            self.changed.emit()
+            launched()
+            tasks.relay.on_error("".join(traceback.format_exception(error)))
+
+        # Starting can wait seconds for the last run to let go, and Android 4.1 makes its SD card the first time,
+        # so it runs off the window's thread
+        background(lambda: self.emulator.start(wipe, fresh), launched, failed)
+
+    def give_up_boot(self):
+        self.boot_failed = True
+        self.phase = "crashed"
         self.changed.emit()
 
     def stop(self, then=None):
+        if self.launching:
+            self.after_launch.append(lambda: self.stop(then))
+            return
         if self.stopping or self.state in ("off", "crashed"):
             if then:
                 then()
             return
         self.epoch += 1
         self.stopping = True
-        if self.recording_video:
-            self.stop_video()
-        self.detach()
-        self.changed.emit()
+        recording = self.recording_video
 
         def finished(_=None):
             self.stopping = False
@@ -323,10 +502,20 @@ class Controller(QObject):
             if then:
                 then()
 
-        background(self.emulator.stop, finished, finished)
+        def shut_down():
+            background(self.emulator.stop, finished, finished)
+
+        # A recording is fetched from Android, so turning it off waits for that
+        if recording:
+            self.stop_video(shut_down)
+        self.detach()
+        self.changed.emit()
+        if not recording:
+            shut_down()
 
     def restart(self):
-        self.stop(then=self.start)
+        # A full boot, like turning a phone off and on, rather than going back to the state saved on the way out
+        self.stop(then=lambda: self.start(fresh=True))
 
     def factory_reset(self):
         self.stop(then=lambda: self.start(wipe=True))
@@ -409,7 +598,8 @@ class Controller(QObject):
             file.write_bytes(bridge.screenshot())
             return file
 
-        background(work, lambda file: self.notify.emit(f"截图已保存到 {saved_in(file)}", "good"))
+        background(work, lambda file: self.notify.emit(f"截图已保存到 {saved_in(file)}", "good"),
+                   lambda error: self.notify.emit(f"无法保存截图 {error}", "bad"))
 
     def toggle_video(self):
         if self.recording_video:
@@ -423,7 +613,8 @@ class Controller(QObject):
 
     def record_part(self):
         suffix = f" part {self.video_part}" if self.video_part > 1 else ""
-        self.video = media_folder("video") / f"{self.video_stamp}{suffix}.webm"
+        extension = ".mp4" if self.instance.real else ".webm"
+        self.video = media_folder("video") / f"{self.video_stamp}{suffix}{extension}"
         self.changed.emit()
 
         def started(ok):
@@ -439,13 +630,16 @@ class Controller(QObject):
 
         background(self.emulator.start_recording, started, lambda _: started(False))
 
-    def stop_video(self):
+    def stop_video(self, then=None):
+        """then() is called once the recording has been saved, or couldn't be"""
         file, self.video = self.video, None
         parts = self.video_part
         self.video_part = 0
         self.video_timer.stop()
         self.changed.emit()
         if not file:
+            if then:
+                then()
             return
 
         def saved(ok):
@@ -455,6 +649,8 @@ class Controller(QObject):
                 self.notify.emit(f"录屏已分 {parts} 段保存到 {saved_in(file.parent)}", "good")
             else:
                 self.notify.emit(f"录屏已保存到 {saved_in(file)}", "good")
+            if then:
+                then()
 
         background(lambda: self.emulator.stop_recording(file), saved, lambda _: saved(False))
 
@@ -516,6 +712,15 @@ class Controller(QObject):
             self.macros_changed.emit()
         self.changed.emit()
 
+    def macro_problem(self, macro):
+        # Why this instance can't play the macro right now, in a few words, or None when it can
+        if not self.bridge:
+            return "off" if self.state in ("off", "crashed") else "仍在启动"
+        display = macro.get("display")
+        if display and list(display) != [self.instance.width, self.instance.height]:
+            return f"在 {display[0]}×{display[1]} 上录制"
+        return None
+
     def play_macro(self, macro, loops=None):
         loops = macro.get("loops", 1) if loops is None else loops
         if not self.bridge:
@@ -527,8 +732,10 @@ class Controller(QObject):
             return
         self.stop_macro()
         self.playing = macro["name"]
+        self.play_number += 1
+        number = self.play_number
         self.player = macros.Player(
-            self.bridge, macro, loops, on_done=lambda: on_main_thread(self.macro_done),
+            self.bridge, macro, loops, on_done=lambda: on_main_thread(lambda: self.macro_done(number)),
             on_note=lambda text: on_main_thread(lambda: self.notify.emit(text, "bad")))
         self.macros_changed.emit()
 
@@ -536,7 +743,10 @@ class Controller(QObject):
         if self.player:
             self.player.stop()
 
-    def macro_done(self):
+    def macro_done(self, number):
+        # One that was stopped to make way for another finishes after the other has started
+        if number != self.play_number:
+            return
         self.player = None
         self.playing = None
         self.macros_changed.emit()
@@ -564,10 +774,23 @@ class Controller(QObject):
                 self.notify.emit(volume_text(state), "text")
         background(self.emulator.audio, read, lambda _: None)
 
+    def pc_volume_changed(self, level):
+        self.save()
+        self.notify.emit(f"电脑音量 {level}/{mirror.VOLUME_STEPS}", "text")
+
     def change_volume(self, key):
         if self.bridge:
             self.bridge.key(key)
-            QTimer.singleShot(400, lambda: self.refresh_volume(announce=True))
+            # A phone whose sound plays on the PC has its volume changed here instead, which announces itself
+            if not getattr(self.bridge, "plays_on_pc", lambda: False)():
+                QTimer.singleShot(400, lambda: self.refresh_volume(announce=True))
+
+    def set_cpu_limit(self, percent):
+        self.instance.cpu_limit = percent
+        self.save()
+        if self.on and not self.instance.real:
+            background(lambda: self.emulator.set_cpu_limit(percent),
+                       lambda ok: ok or self.notify.emit("这台电脑无法在这里限制处理器", "bad"))
 
     def set_network(self, profile):
         self.instance.network = profile
@@ -578,6 +801,22 @@ class Controller(QObject):
     def set_autostart(self, enabled):
         self.instance.autostart = enabled
         self.save()
+
+    def set_quick_boot(self, enabled):
+        self.instance.quick_boot = enabled
+        self.save()
+
+    def set_separate_screen(self, enabled):
+        self.instance.separate_screen = enabled
+        self.save()
+        if not (self.on and self.bridge):
+            return
+        package = self.package
+        self.remirror(package)
+        if not enabled and package:
+            # The game lands behind whatever the phone shows, so bring it to the front there once it has moved
+            QTimer.singleShot(3000, lambda: self.on and background(lambda: self.emulator.launch(package)))
+        self.changed.emit()
 
     def set_muted(self, muted):
         self.instance.muted = muted
