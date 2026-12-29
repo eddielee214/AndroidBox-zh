@@ -1675,7 +1675,7 @@ class GameList(unittest.TestCase):
         self.assertIn("游戏 · 2", shown())
         self.assertIn("在这里玩过但不在列表里 · 1", shown())
         self.assertIn("在 Android 16 上玩了 10 分钟  ·  闪退 1 次", shown())
-        self.assertIn("Draft it…", buttons())
+        self.assertIn("起草…", buttons())
         self.assertIn("使用配置", buttons())
         self.assertIn("打开", buttons())
         # A game that doesn't work isn't sent to Google Play
